@@ -342,10 +342,30 @@ def _existing_outputs(out: Path, m: MapSource) -> list[Path]:
     return [out / "courses" / f"{m.id}.glb"]
 
 
+def _adopt_one(game: Path, m: MapSource, out: Path) -> tuple[str, str] | None:
+    """
+    The kit's `adopt` hook, for an entry exported before the manifest: judged as `adopt` judges it. A game
+    file (a lap, a track or car archive) written after the output makes it `changed`; otherwise it is
+    current and the kit records it. A course of an older course format is recorded as made by version 0,
+    so it shows as outdated.
+    """
+    from .cli import COURSE_FORMAT, course_format
+
+    found = [p for p in _existing_outputs(out, m) if p.is_file()]
+    if not found:
+        return None
+    target = found[0]
+    if getattr(m, "kind", "map") == "map" and course_format(target) < COURSE_FORMAT:
+        return "0", "current"
+    made = target.stat().st_mtime_ns
+    newer = any(not s.is_file() or s.stat().st_mtime_ns > made for s in m.sources)
+    return SPEC.version, ("changed" if newer else "current")
+
+
 def _content_hooks() -> dict:
     """The content contract's hooks, for a kit that has them (an older one is given none)."""
     hooks = {"contents": _contents, "extract_content": _extract_content,
-             "catalog_items": _catalog_items, "extracted_items": _extracted_items}
+             "catalog_items": _catalog_items, "extracted_items": _extracted_items, "adopt": _adopt_one}
     have = {f.name for f in dataclasses.fields(GameSpec)}
     return {k: v for k, v in hooks.items() if k in have}
 

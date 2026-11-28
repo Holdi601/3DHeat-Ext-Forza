@@ -146,7 +146,7 @@ def test_content_hooks(tmp_path, monkeypatch):
     (out / "catalog.json").write_text(json.dumps({"items": [{"id": "ABC_One_20", "kind": "vehicle"}]}))
     assert S._extracted_items(out) == {"vehicle": ["ABC_One_20"]}
     have = {f.name for f in dataclasses.fields(type(S.SPEC.games[0]))}
-    assert set(S._content_hooks()) == have & {"contents", "extract_content", "catalog_items", "extracted_items"}
+    assert set(S._content_hooks()) == have & {"contents", "extract_content", "catalog_items", "extracted_items", "adopt"}
 
 
 def test_adopt_records_earlier_exports_without_touching_them(tmp_path, monkeypatch, capsys):
@@ -191,8 +191,12 @@ def test_adopt_records_earlier_exports_without_touching_them(tmp_path, monkeypat
         assert {c["id"]: c["state"] for c in doc["content"]} == {"catalog": "new", "cars": "current"}
         assert doc["items"]["install"] == {"vehicle": 1} and doc["items"]["new_count"] == 1
     assert states == {"alpha_circuit": "current", "bravo_sprint": "changed", "charlie_trail": "outdated"}
-    # Adopting again changes nothing.
-    assert S.adopt(game=game, log=lambda s: None) == {"current": [], "changed": [], "skipped": ["charlie_trail"]}
+    # The status's adopt hook recorded the older course format as made by version 0 (outdated until exported
+    # again); adopting again changes nothing.
+    man = json.loads((out / ".heat3d-extract.json").read_text())
+    assert man["entries"]["charlie_trail"]["extractor_version"] == "0"
+    assert S.adopt(game=game, log=lambda s: None) == {"current": [], "changed": [], "skipped": []}
+    assert all(p.read_bytes() == b for p, b in before.items() if p.name != ".heat3d-extract.json")
 
 
 def test_catalogue_build_is_steams(tmp_path):

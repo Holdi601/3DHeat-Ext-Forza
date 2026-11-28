@@ -28,6 +28,10 @@
   the game runs or updates; extracts only what does not exist yet).
 - The catalogue's `gameBuild` is Steam's build id for a Steam install (the game's own manifest says the
   same version across updates there).
+- Courses, the cars file and the catalogue exported before the extract record existed are judged by
+  `status` itself as `adopt` judges them (the kit's `adopt` hook): current ones are recorded, one with a
+  lap or archive newer than it is changed, a course of an older course format is outdated. A game file
+  rewritten within the same second as its record is compared by its content.
 
 ## 1.2.0
 
