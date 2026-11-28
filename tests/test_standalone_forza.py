@@ -185,8 +185,11 @@ def test_adopt_records_earlier_exports_without_touching_them(tmp_path, monkeypat
 
     g = dataclasses.replace(S.SPEC.games[0], find=lambda given: game)
     entry.main(dataclasses.replace(S.SPEC, games=[g]), ["status", "--json"])
-    states = {m["id"]: m["state"] for m in json.loads(capsys.readouterr().out)["games"][0]["maps"]}
-    states.pop("content:cars", None)  # the kit's content states are its own tests'
+    doc = json.loads(capsys.readouterr().out)["games"][0]
+    states = {m["id"]: m["state"] for m in doc["maps"]}
+    if kit_content:
+        assert {c["id"]: c["state"] for c in doc["content"]} == {"catalog": "new", "cars": "current"}
+        assert doc["items"]["install"] == {"vehicle": 1} and doc["items"]["new_count"] == 1
     assert states == {"alpha_circuit": "current", "bravo_sprint": "changed", "charlie_trail": "outdated"}
     # Adopting again changes nothing.
     assert S.adopt(game=game, log=lambda s: None) == {"current": [], "changed": [], "skipped": ["charlie_trail"]}

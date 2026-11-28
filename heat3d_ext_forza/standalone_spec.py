@@ -275,6 +275,8 @@ def adopt(levels: Path | None = None, game: Path | None = None, log=print) -> di
             else:
                 hashed[s] = entry["sources"][_rel(s, game)]
         entry["adopted"] = True
+        if getattr(m, "kind", "map") != "map":
+            entry["kind"] = m.kind
         man.entries[key] = entry
         state = "current" if len(before) == len(m.sources) else "changed"
         done[state].append(key)
@@ -333,6 +335,13 @@ def _checks(found: dict, levels: Path) -> list[Check]:
     return checks
 
 
+def _existing_outputs(out: Path, m: MapSource) -> list[Path]:
+    """What an entry wrote before the manifest existed: a course's .glb, the cars file, the catalogue."""
+    if getattr(m, "kind", "map") != "map" and m.id in CONTENT:
+        return [out / CONTENT[m.id][1]]
+    return [out / "courses" / f"{m.id}.glb"]
+
+
 def _content_hooks() -> dict:
     """The content contract's hooks, for a kit that has them (an older one is given none)."""
     hooks = {"contents": _contents, "extract_content": _extract_content,
@@ -353,7 +362,7 @@ SPEC = Spec(
     games=[GameSpec(
         key="forza", label="Forza", find=_find, subdir="forza", build=_build,
         maps=_maps, extract=_extract,
-        existing_outputs=lambda out, m: [out / "courses" / f"{m.id}.glb"],
+        existing_outputs=_existing_outputs,
         output_version="1.0.0",
         platforms=("windows-x64", "linux-x64"),
         **_content_hooks(),
