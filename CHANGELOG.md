@@ -15,7 +15,11 @@
 - The cars file and the catalogue as content for the extractor kit's new-content check: the install's
   car archives (and FH Companion's car list) are their sources, so a game update that adds or changes a
   car is noticed, and the cars the install holds are counted against `catalog.json` (`contents`,
-  `extract_content`, `catalog_items`, `extracted_items`; used once the kit offers them).
+  `extract_content`, `catalog_items`, `extracted_items`).
+- The window and command line from the extractor kit with new-content detection: `status --json`
+  also lists the cars file and catalogue and the cars the install has that `catalog.json` lacks,
+  `extract --content`, and `check-new [--json] [--auto-extract]` for an unattended check (skipped while
+  the game runs or updates; extracts only what does not exist yet).
 - The catalogue's `gameBuild` is Steam's build id for a Steam install (the game's own manifest says the
   same version across updates there).
 
