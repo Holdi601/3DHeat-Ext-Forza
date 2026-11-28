@@ -1,0 +1,95 @@
+{
+  "format": "3dheat-plugin",
+  "version": 1,
+  "id": "forza",
+  "name": "Forza",
+  "kind": "game",
+  "what": "Courses and cars from your install, and your laps from the game's Data Out",
+  "games": [
+    {
+      "id": "forza",
+      "name": "Forza Horizon and Forza Motorsport"
+    }
+  ],
+  "platforms": [
+    "windows-x64",
+    "linux-x64"
+  ],
+  "icon": "icon-64.png",
+  "programs": [
+    {
+      "id": "heat3d-forza",
+      "repo": "Holdi601/3DHeat-Ext-Forza",
+      "verbs": {
+        "check": [
+          "--check",
+          "--json"
+        ],
+        "status": [
+          "status",
+          "--json"
+        ],
+        "extract": [
+          "extract",
+          "{maps}",
+          "--progress-json"
+        ],
+        "catalog": [
+          "heat3d-forza-maps",
+          "catalog"
+        ]
+      }
+    }
+  ],
+  "companions": [
+    "heat3d-gamecapture"
+  ],
+  "capabilities": {
+    "maps": {
+      "program": "heat3d-forza"
+    },
+    "catalogue": {
+      "program": "heat3d-forza",
+      "verb": "catalog"
+    },
+    "replays": {
+      "program": "heat3d-gamecapture",
+      "live": true
+    }
+  },
+  "newContent": {
+    "verb": "status",
+    "everyHours": 6,
+    "whileGameClosed": true,
+    "autoExtract": [
+      "new"
+    ]
+  },
+  "requirements": [
+    {
+      "id": "game",
+      "label": "The game installed on this computer",
+      "auto": false
+    }
+  ],
+  "detect": {
+    "steam": [
+      "ForzaHorizon6",
+      "ForzaHorizon5",
+      "ForzaHorizon4",
+      "Forza Motorsport"
+    ],
+    "paths": [
+      "{systemdrive}/XboxGames/Forza Horizon 5",
+      "{systemdrive}/XboxGames/Forza Horizon 6",
+      "{systemdrive}/XboxGames/Forza Motorsport",
+      "{systemdrive}/XboxGames/Forza Horizon 4"
+    ],
+    "processes": [
+      "ForzaHorizon6.exe",
+      "ForzaHorizon5.exe",
+      "ForzaHorizon4.exe",
+      "forza_gaming.desktop.x64_release_final.exe"
+    ]
+  }
+}
