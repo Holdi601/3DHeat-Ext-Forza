@@ -161,8 +161,36 @@ def build_catalog(archives: list[Path], car_list: dict[int, dict], laps: dict[in
     return {"format": FORMAT, "version": 1, "game": GAME, "gameBuild": game_build, "source": source, "items": items}
 
 
+def steam_build(game: Path) -> str:
+    """Steam's build id of an install (`<library>/steamapps/common/<game>`), from its app manifest; "" if none."""
+    steamapps = game.parent.parent
+    if game.parent.name.lower() != "common" or steamapps.name.lower() != "steamapps":
+        return ""
+    try:
+        manifests = sorted(steamapps.glob("appmanifest_*.acf"))
+    except OSError:
+        return ""
+    for acf in manifests:
+        try:
+            text = acf.read_text("utf-8", "replace")
+        except OSError:
+            continue
+        found = re.search(r'"installdir"\s*"([^"]*)"', text)
+        if found and found.group(1).lower() == game.name.lower():
+            build = re.search(r'"buildid"\s*"(\d+)"', text)
+            return build.group(1) if build else ""
+    return ""
+
+
 def game_build(game: Path) -> str:
-    """The installed build, from the game's own manifest when it states one."""
+    """
+    The installed build: Steam's build id for a Steam install (the game's own
+    manifest says a version that does not change with its updates there), else
+    the version the game's own manifest states.
+    """
+    found = steam_build(Path(game))
+    if found:
+        return found
     for name in ("MicrosoftGame.Config", "appxmanifest.xml"):
         p = game / name
         if p.is_file():

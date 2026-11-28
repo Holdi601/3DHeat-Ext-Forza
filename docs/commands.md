@@ -16,6 +16,7 @@ folder without installing it, `python -m heat3d_ext_forza <command> ...`).
 | [`terrain`](#terrain) | a Forza track folder | cuts a region by world coordinates |
 | [`cars`](#cars) | an installed Forza | every car at low detail, in one file for the viewer's Race analysis tab |
 | [`catalog`](#catalog) | an installed Forza | the car list: numbers, names, classes, index, drivetrain |
+| [`adopt`](#adopt) | earlier exports | records them, so only courses with newer laps (or a game update) are offered again |
 | [`identify`](#identify) | a file | says whether it is a Forza `.minizip` or ForzaTech model, and what is in it |
 | [`list`](#list) | a `.minizip` | lists its entries |
 | [`extract`](#extract) | a `.minizip` | writes one entry to disk |
@@ -149,10 +150,19 @@ This runs `course` on every course folder in a recorded lap library, writing one
 | `--margin M` | 80 | as for `course` |
 | `--texture-size`, `--no-textures`, `--season`, `--no-placed`, `--trees`, `--detail-budget` | | as for `course` |
 
-What counts as a course folder: a direct sub-folder of the library whose name
-contains ` (course_`, which is how FH Companion names them, for example
-`Example Circuit (course_1200_3400_to_1175_3400)`. The part from ` (course_` on is
-dropped from the name.
+What counts as a course folder: a direct sub-folder of the library named the
+way FH Companion names courses. A course it knows the race of is
+`Example Circuit (course_1200_3400_to_1175_3400)` (start and finish, in the
+game's metres); the part from ` (course_` on is dropped from the name. A course
+it does not know the race of is just `course_1200_3400_to_1175_3400`: it is
+matched to the game's own race routes and written as
+`route_<id>_<start>.glb` (for example `route_1234_m120_m340.glb`, `m` for
+minus), or as `course_<start>.glb` when no route matches. A `.glb` already in the
+folder that ends in that course's `_<start>` (one renamed by hand after the race
+it turned out to be) is kept as its file. Other folders (FH Companion's
+`unfinished`) are not courses, and neither is a recording whose driving is
+shorter than the straight line from its start to its finish (the car jumped
+across the map): it is left out with a message.
 
 How a run behaves:
 
@@ -301,6 +311,21 @@ heat3d-forza-maps extract <.minizip> <entry> [--out FILE]
 | `HEAT3D_NO_UPDATE` | any value other than empty, `0`, `false`, `no` turns the update check off |
 | `LOCALAPPDATA` | where the FH Companion library and the update cache are looked for |
 | `HEAT3D_COURSE` | tests only: the course the installed-game kerb test uses; see [Maintaining](maintaining.md#tests) |
+
+## adopt
+
+```
+heat3d-forza-maps adopt [--game FOLDER]
+```
+
+For courses (and, with a newer program, the cars file and catalogue) exported
+before the program kept track of its exports. It writes only
+`forza/.heat3d-extract.json` in the levels folder; no `.glb` is touched. A
+course's file of the current format is recorded with the laps and game files
+that are older than it: a course that has had no laps since is then up to date,
+one with laps recorded after it was exported shows as having new laps, so the
+window and `status` offer only those again. A file of an older format is left
+as it is (it is exported again anyway). Running it again changes nothing.
 
 ## catalog
 

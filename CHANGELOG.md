@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.3.0
+
+- Courses FH Companion has not named (`course_<x>_<z>_to_<x>_<z>` folders) are courses too: matched to
+  the game's own race routes and exported as `route_<id>_<start>.glb`, or `course_<start>.glb` when no
+  route matches. A file exported earlier under another name that ends in the course's start is kept as
+  its file. `status`, `extract`, `courses` and `races` all name them the same way. The route a course
+  matched is remembered, so a status does not match the laps again and a course keeps its name.
+- A recording whose driving is shorter than the straight line from its start to its finish (the car
+  jumped across the map) is not offered as a course; FH Companion's `unfinished` folder is not one.
+- `adopt` (and "Recognise earlier exports" in the window): courses exported before the program kept
+  track of its exports are recorded without rewriting them, each with the laps and game files older than
+  it, so only the courses with laps recorded since show as having new laps.
+- The cars file and the catalogue as content for the extractor kit's new-content check: the install's
+  car archives (and FH Companion's car list) are their sources, so a game update that adds or changes a
+  car is noticed, and the cars the install holds are counted against `catalog.json` (`contents`,
+  `extract_content`, `catalog_items`, `extracted_items`; used once the kit offers them).
+- The catalogue's `gameBuild` is Steam's build id for a Steam install (the game's own manifest says the
+  same version across updates there).
+
 ## 1.2.0
 
 - Its own icon: the 3DHeat cube with a text badge for its game (letters in 3DHeat's colours), as the

@@ -14,7 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "docs" / "cli-reference.md"
 COMMAND = "heat3d-forza-maps"
-VERBS = ["course", "courses", "races", "cars", "terrain", "identify", "list", "extract"]
+VERBS = ["course", "courses", "races", "cars", "catalog", "adopt", "terrain", "identify", "list", "extract"]
 
 
 def run(args):

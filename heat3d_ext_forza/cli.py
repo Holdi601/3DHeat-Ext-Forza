@@ -7,6 +7,7 @@ ForzaTech engine).
     heat3d-forza-maps races    [--markdown table.md]
     heat3d-forza-maps cars     [-o forza.h3dcars]
     heat3d-forza-maps catalog  [-o catalog.json]
+    heat3d-forza-maps adopt    [--game folder]
     heat3d-forza-maps terrain  <forza track folder> -o map.glb
                                (--box x0 z0 x1 z1 | --route route.json)
     heat3d-forza-maps identify <path>
@@ -600,6 +601,20 @@ def _catalog(args) -> int:
     return 0
 
 
+def _adopt(args) -> int:
+    """Courses, cars and catalogue exported before the manifest, recorded in it (standalone_spec.adopt)."""
+    from .standalone_spec import _game_of, adopt
+
+    game = _game_of(args.game) if args.game else None
+    if args.game and game is None:
+        print(f"{args.game} is not a Forza install", file=sys.stderr)
+        return 2
+    done = adopt(game=game)
+    print(f"{len(done['current'])} up to date, {len(done['changed'])} with newer laps or game files, "
+          f"{len(done['skipped'])} of an older format")
+    return 0
+
+
 def _courses(args) -> int:
     """
     Every course in a recorded lap library, one file each.
@@ -623,15 +638,19 @@ def _courses(args) -> int:
         return 2
     folder = Path(args.out) if args.out else levelshome.default("courses", "forza")
     folder.mkdir(parents=True, exist_ok=True)
-    courses = sorted(
-        p for p in Path(library).iterdir() if p.is_dir() and " (course_" in p.name
-    )
+    from .courselib import courses_of, name_of, plausible, targets
+
+    courses = courses_of(library)
+    for course in [c for c in courses if not plausible(c)]:
+        print(f"left out {course.name}: its driving is shorter than the line from its start to its finish "
+              "(the car jumped), so it is not a course", file=sys.stderr)
+    courses = [c for c in courses if plausible(c)]
     if args.only:
         wanted = [w.lower() for w in args.only]
         courses = [p for p in courses if any(w in p.name.lower() for w in wanted)]
     results = []
-    for number, (course, target) in enumerate(_course_files(courses, folder), 1):
-        name = course.name.split(" (course_")[0]
+    for number, (course, target) in enumerate(targets(courses, folder, route_finder(args.track)), 1):
+        name = name_of(course)
         if target.exists() and not args.force and course_format(target) >= COURSE_FORMAT:
             results.append((name, "kept", target.stat().st_size, 0.0))
             continue
@@ -657,34 +676,48 @@ def _courses(args) -> int:
     return 1 if failed else 0
 
 
-def _course_files(courses: list[Path], folder: Path) -> list[tuple[Path, Path]]:
-    """
-    Each recorded course and the file it is written to: its name as a file
-    name. Where two courses carry one name (a recorder that named a new circuit
-    after an old one), the one recorded first keeps it and the other is named
-    after where it starts as well, so neither overwrites the other.
-    """
-    import os
+def _course_files(courses: list[Path], folder: Path, route_of=None) -> list[tuple[Path, Path]]:
+    """Each recorded course and the file it is written to (courselib.targets)."""
+    from .courselib import targets
 
-    def created(course: Path) -> float:
-        try:
-            found = os.stat(course)
-        except OSError:
-            return float("inf")
-        return getattr(found, "st_birthtime", found.st_ctime)
+    return targets(courses, folder, route_of)
 
-    by_slug: dict[str, list[Path]] = {}
-    for course in courses:
-        by_slug.setdefault(_slug(course.name.split(" (course_")[0]), []).append(course)
-    target_of = {}
-    for slug, group in by_slug.items():
-        for rank, course in enumerate(sorted(group, key=lambda c: (created(c), c.name))):
-            if rank:
-                start = course.name.split("(course_", 1)[-1].split("_to_")[0]
-                target_of[course] = folder / f"{slug}_{_slug(start.replace('-', 'm'))}.glb"
+
+def route_finder(track=None):
+    """
+    The game's route an unnamed course was driven on, by matching its laps to
+    the AI lines of the installed track (`track`, or the one found); None when
+    none matches or nothing can be read. Reads the routes once.
+    """
+    routes: list = []
+    loaded = False
+
+    def route_of(course: Path) -> int | None:
+        nonlocal routes, loaded
+        from heat3d_gamefiles.lapinput import UnreadableLap, read
+
+        from .forzaroute import defined_routes, match, read_routes
+
+        if not loaded:
+            loaded = True
+            if track is not None:
+                tracks = [Path(track)]
             else:
-                target_of[course] = folder / f"{slug}.glb"
-    return [(course, target_of[course]) for course in courses]
+                from .forzainstall import track_folders
+
+                tracks = [t for t in track_folders() if defined_routes(t)]
+            for t in tracks[:1]:
+                routes = read_routes(t)
+        if not routes:
+            return None
+        try:
+            driven = read(course)
+        except (UnreadableLap, OSError, ValueError):
+            return None
+        route, _fit = match(driven.positions, routes)
+        return route.id if route is not None else None
+
+    return route_of
 
 
 def _races(args) -> int:
@@ -724,17 +757,19 @@ def _races(args) -> int:
         library = None
     folder = Path(args.out) if args.out else levelshome.default("courses", "forza")
     if library is not None and library.is_dir():
-        courses = sorted(p for p in library.iterdir() if p.is_dir() and "course_" in p.name)
-        for course, target in _course_files([c for c in courses if " (course_" in c.name], folder) + [
-            (c, folder / (_slug(c.name) + ".glb")) for c in courses if " (course_" not in c.name
-        ]:
+        from .courselib import courses_of, name_of, targets
+
+        matched: dict[Path, int | None] = {}
+        for course in courses_of(library):
             try:
                 driven = read(course)
             except (UnreadableLap, OSError, ValueError):
                 continue
             route, _fit = match(driven.positions, list(routes.values()))
-            if route is not None:
-                recorded.setdefault(route.id, []).append((course.name.split(" (course_")[0], target))
+            matched[course] = route.id if route is not None else None
+        for course, target in targets(list(matched), folder, matched.get):
+            if matched[course] is not None:
+                recorded.setdefault(matched[course], []).append((name_of(course), target))
 
     with Track(track) as opened:
         venues = [(stem, lo, hi) for stem, part, lo, hi in opened.world_models() if part.startswith("ground:venue")]
@@ -1051,6 +1086,13 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--track", type=Path, default=None, help="the track folder, if not the installed game's")
     p.add_argument("--markdown", type=Path, default=None, help="also write the table here")
 
+    p = sub.add_parser(
+        "adopt",
+        help="record courses, cars and catalogue exported before the manifest, so only what changed is offered "
+             "again (writes the manifest only)",
+    )
+    p.add_argument("--game", type=Path, default=None, help="the game's folder, if not the installed one found")
+
     p = sub.add_parser("cars", help="every car of an installed Forza at low detail, in one file for the viewer")
     p.add_argument(
         "-o", "--out", type=Path, default=None,
@@ -1138,6 +1180,8 @@ def _run(args) -> int:
         return _cars(args)
     if args.verb == "catalog":
         return _catalog(args)
+    if args.verb == "adopt":
+        return _adopt(args)
 
     if not args.path.exists():
         print(f"no such file: {args.path}", file=sys.stderr)

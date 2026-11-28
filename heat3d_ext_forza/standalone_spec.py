@@ -10,6 +10,8 @@ release executables run the same.
 
 from __future__ import annotations
 
+import dataclasses
+import json
 import re
 from pathlib import Path
 
@@ -70,20 +72,64 @@ def _track_manifests(game: Path) -> list[Path]:
         return []
 
 
+def _route_cache() -> Path:
+    return paths.data_dir() / "extractors" / "cache" / "heat3d-forza-routes.json"
+
+
+def _cached_route_finder(game: Path):
+    """
+    The route an unnamed course was driven on (cli.route_finder), remembered
+    per course folder so a status does not match the same laps again; the
+    first answer sticks, so a course keeps its name when it gains laps.
+    """
+    from .cli import route_finder
+    from .forzaroute import defined_routes
+
+    f = _route_cache()
+    try:
+        known = json.loads(f.read_text(encoding="utf-8"))
+        known = known if isinstance(known, dict) else {}
+    except (OSError, ValueError):
+        known = {}
+    tracks = game / "media" / "Tracks"
+    try:
+        track = next((t for t in sorted(tracks.iterdir()) if t.is_dir() and defined_routes(t)), None)
+    except OSError:
+        track = None
+    find = route_finder(track) if track is not None else (lambda course: None)
+
+    def route_of(course: Path) -> int | None:
+        if course.name not in known:
+            known[course.name] = find(course)
+            try:
+                f.parent.mkdir(parents=True, exist_ok=True)
+                f.write_text(json.dumps(known, indent=1, sort_keys=True), encoding="utf-8")
+            except OSError:
+                pass
+        return known[course.name]
+
+    return route_of
+
+
+def _laps(course: Path) -> list[Path]:
+    return sorted(p for p in course.rglob("*") if p.suffix.lower() in LAP_SUFFIXES
+                  and p.name != "course.json" and p.is_file())
+
+
 def _maps(game: Path) -> list[MapSource]:
     lib = library()
     if lib is None:
         return []
-    from .cli import _course_files
+    from .courselib import courses_of, plausible, targets, title_of
 
-    courses = sorted(p for p in lib.iterdir() if p.is_dir() and " (course_" in p.name)
+    courses = [c for c in courses_of(lib) if plausible(c)]
     shared = _track_manifests(game)
+    folder = paths.levels_dir() / "forza" / "courses"
     out = []
-    for course, target in _course_files(courses, Path("courses")):
-        laps = sorted(p for p in course.rglob("*") if p.suffix.lower() in LAP_SUFFIXES
-                      and p.name != "course.json" and p.is_file())
+    for course, target in targets(courses, folder, _cached_route_finder(game)):
+        laps = _laps(course)
         if laps:
-            out.append(MapSource(target.stem, course.name.split(" (course_")[0], [*laps, *shared]))
+            out.append(MapSource(target.stem, title_of(course, target), [*laps, *shared]))
     return out
 
 
@@ -101,6 +147,158 @@ def _extract(game: Path, m: MapSource, out: Path, log) -> list[Path]:
     if code != 0 or not target.is_file():
         raise RuntimeError(f"heat3d-forza-maps course exited {code}")
     return [target]
+
+
+# ------------------------------------------------------------------ content (not maps)
+#
+# The cars file and the catalogue are made from the install's car archives
+# (`media/Cars/*.zip`, one a car), the catalogue also from FH Companion's car
+# list when this machine has it. As content entries (the kit's `contents`) a
+# game update that adds or changes a car makes them changed, and
+# `catalog_items` names the cars the install holds, so new ones are counted
+# against catalog.json.
+
+#: Content entry -> (title, the file it writes under the levels folder's forza folder, its verb).
+CONTENT = {
+    "catalog": ("Car catalogue", "catalog.json", "catalog"),
+    "cars": ("Cars (one file for the viewer)", "forza.h3dcars", "cars"),
+}
+
+
+def _car_archives(game: Path) -> list[Path]:
+    from .forzacars import cars_of_game
+
+    return cars_of_game(game)
+
+
+def _car_list() -> Path | None:
+    from .forzacatalog import companion_home
+
+    p = companion_home() / "cars" / "fh6_car_availability.json"
+    return p if p.is_file() else None
+
+
+def _content_source(cid: str, sources: list[Path]) -> MapSource:
+    m = MapSource(cid, CONTENT[cid][0], sources)
+    m.kind = cid  # MapSource.kind (the content contract); set so it works with an older kit too
+    return m
+
+
+def _contents(game: Path) -> list[MapSource]:
+    archives = _car_archives(game)
+    if not archives:
+        return []
+    car_list = _car_list()
+    return [
+        _content_source("catalog", [*archives, *([car_list] if car_list else [])]),
+        _content_source("cars", archives),
+    ]
+
+
+def _extract_content(game: Path, m: MapSource, out: Path, log) -> list[Path]:
+    from . import cli
+
+    _title, name, verb = CONTENT[m.id.split(":", 1)[-1]]
+    target = out / name
+    target.parent.mkdir(parents=True, exist_ok=True)
+    code = cli._run(cli._parser().parse_args([verb, "--game", str(game), "-o", str(target)]))
+    if code != 0 or not target.is_file():
+        raise RuntimeError(f"heat3d-forza-maps {verb} exited {code}")
+    return [target]
+
+
+def _catalog_items(game: Path) -> dict[str, list[str]]:
+    """The cars the install holds, by catalog.json's id (the archive's name) and kind."""
+    return {"vehicle": sorted(p.stem for p in _car_archives(game))}
+
+
+def _extracted_items(out: Path) -> dict[str, list[str]]:
+    """The cars catalog.json lists (the kit's default reads the same; spelled out for an older kit)."""
+    try:
+        doc = json.loads((out / "catalog.json").read_text(encoding="utf-8"))
+        items = doc.get("items", []) if isinstance(doc, dict) else []
+    except (OSError, ValueError):
+        return {}
+    kinds: dict[str, list[str]] = {}
+    for item in items:
+        if isinstance(item, dict) and item.get("id"):
+            kind = str(item.get("kind") or item.get("category") or "vehicle")
+            kinds.setdefault(kind, []).append(str(item["id"]))
+    return {k: sorted(v) for k, v in kinds.items()}
+
+
+# ------------------------------------------------------------------ adopting earlier exports
+
+
+def _rel(path: Path, game: Path) -> str:
+    """A source's key in the manifest, as app/manifest.py writes it."""
+    try:
+        return path.relative_to(game).as_posix()
+    except ValueError:
+        return path.name
+
+
+def adopt(levels: Path | None = None, game: Path | None = None, log=print) -> dict[str, list[str]]:
+    """
+    Record courses (and the cars file and catalogue) exported before the
+    manifest existed, so only what really changed is offered again. Writes the
+    manifest only; no exported file is touched.
+
+    An output is taken when it exists and, for a course, is of the current
+    course format. Its sources are recorded as they are now, leaving out every
+    file written after the output (laps recorded since, a track or car archive
+    a game update touched): those make it `changed`, everything else `current`.
+    """
+    from .app.manifest import Manifest
+    from .cli import COURSE_FORMAT, course_format
+
+    levels = Path(levels) if levels else paths.levels_dir()
+    game = game or _find(None)
+    done: dict[str, list[str]] = {"current": [], "changed": [], "skipped": []}
+    if game is None:
+        log("no Forza install found")
+        return done
+    out = levels / "forza"
+    man = Manifest(out, SPEC.id)
+    build = _build(game)
+    hashed: dict[Path, dict] = {}  # a car archive is hashed once for both the cars file and the catalogue
+
+    def take(key: str, m: MapSource, target: Path) -> None:
+        made = target.stat().st_mtime_ns
+        before = [s for s in m.sources if s.is_file() and s.stat().st_mtime_ns <= made]
+        man.record(game, MapSource(" adopting", m.title, [s for s in before if s not in hashed]), [target],
+                   SPEC.version, build, levels)
+        entry = man.entries.pop(" adopting")
+        for s in before:
+            if s in hashed:
+                entry["sources"][_rel(s, game)] = hashed[s]
+            else:
+                hashed[s] = entry["sources"][_rel(s, game)]
+        entry["adopted"] = True
+        man.entries[key] = entry
+        state = "current" if len(before) == len(m.sources) else "changed"
+        done[state].append(key)
+        newer = len(m.sources) - len(before)
+        log(f"{state:8} {key}" + (f" ({newer} files newer than it)" if newer else ""))
+
+    for m in _maps(game):
+        target = out / "courses" / f"{m.id}.glb"
+        if m.id in man.entries or not target.is_file():
+            continue
+        if course_format(target) < COURSE_FORMAT:
+            done["skipped"].append(m.id)
+            log(f"skipped  {m.id} (an older course format: export it again)")
+            continue
+        take(m.id, m, target)
+    # Content entries only for a kit that reads them (an older one would call them missing maps).
+    for m in _contents(game) if "contents" in _content_hooks() else []:
+        key = f"content:{m.id}"
+        target = out / CONTENT[m.id][1]
+        if key in man.entries or not target.is_file():
+            continue
+        take(key, m, target)
+    man.save()
+    return done
 
 
 _BUILD = re.compile(r'"buildid"\s*"(\d+)"')
@@ -135,6 +333,14 @@ def _checks(found: dict, levels: Path) -> list[Check]:
     return checks
 
 
+def _content_hooks() -> dict:
+    """The content contract's hooks, for a kit that has them (an older one is given none)."""
+    hooks = {"contents": _contents, "extract_content": _extract_content,
+             "catalog_items": _catalog_items, "extracted_items": _extracted_items}
+    have = {f.name for f in dataclasses.fields(GameSpec)}
+    return {k: v for k, v in hooks.items() if k in have}
+
+
 SPEC = Spec(
     id="heat3d-forza",
     name="3DHeat Forza",
@@ -150,6 +356,7 @@ SPEC = Spec(
         existing_outputs=lambda out, m: [out / "courses" / f"{m.id}.glb"],
         output_version="1.0.0",
         platforms=("windows-x64", "linux-x64"),
+        **_content_hooks(),
     )],
     checks=_checks,
     tasks=[
@@ -163,6 +370,12 @@ SPEC = Spec(
             "cars", "Cars (one file for the viewer)", [],
             lambda v, levels: ["heat3d-forza-maps", "cars"],
             help="forza.h3dcars in the levels folder's forza folder, from your install; it stays on this machine",
+        ),
+        Task(
+            "adopt", "Recognise earlier exports", [],
+            lambda v, levels: ["heat3d-forza-maps", "adopt"],
+            help="courses, cars and catalogue exported before this version kept track: "
+                 "only the ones with newer laps or a game update are offered again; no file is rewritten",
         ),
         Task(
             "catalog", "Car catalogue", [],

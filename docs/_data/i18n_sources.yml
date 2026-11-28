@@ -1,10 +1,11 @@
 # The English pages' hashes; written by tools/docs_i18n.py hashes. Do not edit.
 before-you-start.md: "df38b4a84aaa"
-commands.md: "32f5e35285be"
+commands.md: "3fed881a4f64"
 course-export.md: "6c3a42c63a39"
 course-forza-horizon.md: "ce7adab4b167"
 forza-cars.md: "7f592f21659a"
-index.md: "ea7225041509"
+forza-catalog.md: "271a581b90f6"
+index.md: "2152c14d78f5"
 inspecting-files.md: "e6cee3695640"
 maintaining.md: "5a5a685c8282"
 reader-forzatech.md: "d6c6780626c5"

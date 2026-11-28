@@ -12,13 +12,13 @@ The other pages explain each command step by step.
 
 ```text
 usage: heat3d-forza-maps [-h] [--version]
-                         {identify,list,extract,course,courses,races,cars,terrain} ...
+                         {identify,list,extract,course,courses,races,adopt,cars,catalog,terrain} ...
 
 Courses, races and cars out of an installed Forza (Horizon or Motorsport, the
 ForzaTech engine) for the 3DHeat viewer.
 
 positional arguments:
-  {identify,list,extract,course,courses,races,cars,terrain}
+  {identify,list,extract,course,courses,races,adopt,cars,catalog,terrain}
     identify            say what a Forza file is (a .minizip archive or a ForzaTech
                         model)
     list                list what is inside a .minizip archive
@@ -27,8 +27,12 @@ positional arguments:
     courses             export every course in a recorded lap library, one file each
     races               every race an installed Forza defines: its own assets, venues,
                         and the exports of it
+    adopt               record courses, cars and catalogue exported before the
+                        manifest, so only what changed is offered again (writes the
+                        manifest only)
     cars                every car of an installed Forza at low detail, in one file for
                         the viewer
+    catalog             the car catalogue: numbers, names, classes, index, drivetrain
     terrain             cut a piece of Forza terrain out, by world coordinates
 
 options:
@@ -150,6 +154,32 @@ options:
   -o, --out OUT  the file to write (default $HEAT3D_LEVELS/forza/forza.h3dcars, else
                  ./forza.h3dcars)
   --game GAME    the game's folder, if not the installed one found
+```
+
+## `catalog`
+
+```text
+usage: heat3d-forza-maps catalog [-h] [-o OUT] [--game GAME] [--car-list CAR_LIST]
+                                 [--library LIBRARY]
+
+options:
+  -h, --help           show this help message and exit
+  -o, --out OUT        the file to write (default $HEAT3D_LEVELS/forza/catalog.json,
+                       else ./catalog.json)
+  --game GAME          the game's folder, if not the installed one found
+  --car-list CAR_LIST  an FH Companion car list (default: its own, under
+                       %LOCALAPPDATA%)
+  --library LIBRARY    the lap library (default: FH Companion's, under %LOCALAPPDATA%)
+```
+
+## `adopt`
+
+```text
+usage: heat3d-forza-maps adopt [-h] [--game GAME]
+
+options:
+  -h, --help   show this help message and exit
+  --game GAME  the game's folder, if not the installed one found
 ```
 
 ## `terrain`
