@@ -1,11 +1,5 @@
 # Changelog
 
-## Unreleased
-
-- `plugin.json`: the manifest 3DHeat's Games page reads to know what this tool does, which games it is
-  for and how to call it. The release archive carries it and the tool's icon (`icon-64.png`) beside the
-  program.
-
 ## 1.3.0
 
 - Courses FH Companion has not named (`course_<x>_<z>_to_<x>_<z>` folders) are courses too: matched to
@@ -32,6 +26,9 @@
   `status` itself as `adopt` judges them (the kit's `adopt` hook): current ones are recorded, one with a
   lap or archive newer than it is changed, a course of an older course format is outdated. A game file
   rewritten within the same second as its record is compared by its content.
+- `plugin.json`: the manifest 3DHeat's Games page reads to know what this tool does, which games it is
+  for and how to call it. The release archive carries it and the tool's icon (`icon-64.png`) beside the
+  program.
 
 ## 1.2.0
 
