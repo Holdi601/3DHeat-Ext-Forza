@@ -26,7 +26,7 @@ from heat3d_ext_forza.forzacars import (
     read_car,
     read_pack,
     wheel_radius,
-    write_pack,
+    write_pack_v1,
 )
 from heat3d_ext_forza.forzatech import INDEX_LONG
 
@@ -104,7 +104,7 @@ def car(**changes) -> Car:
 def test_a_car_too_big_for_the_file_is_refused_before_it_stops_the_others(tmp_path: Path):
     # write_pack's guard is the last line; read_car's is what puts one car on the failed list.
     with pytest.raises(Exception, match="indices"):
-        write_pack([car(faces=np.array([[0, 1, 70000]]))], tmp_path / "x.h3dcars")
+        write_pack_v1([car(faces=np.array([[0, 1, 70000]]))], tmp_path / "x.h3dcars")
 
 
 def test_height_is_over_the_road():
@@ -113,7 +113,7 @@ def test_height_is_over_the_road():
 
 def test_the_file_round_trips(tmp_path: Path):
     path = tmp_path / "cars.h3dcars"
-    write_pack([car(), car(key="OTHER_Car_01", ordinals=[7], make="OTHER", model="Car", year=2001)], path, source="game")
+    write_pack_v1([car(), car(key="OTHER_Car_01", ordinals=[7], make="OTHER", model="Car", year=2001)], path, source="game")
     header, data = read_pack(path)
     assert (header["format"], header["version"], header["game"], header["source"]) == ("heat3d-cars", 1, "forza-horizon", "game")
     first, second = header["cars"]
@@ -127,7 +127,7 @@ def test_the_file_round_trips(tmp_path: Path):
 
 def test_the_data_starts_on_four_bytes_after_the_magic(tmp_path: Path):
     path = tmp_path / "cars.h3dcars"
-    write_pack([car()], path)
+    write_pack_v1([car()], path)
     raw = gzip.decompress(path.read_bytes())
     assert raw[:8] == MAGIC
     (length,) = struct.unpack_from("<I", raw, 8)

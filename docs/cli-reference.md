@@ -30,8 +30,8 @@ positional arguments:
     adopt               record courses, cars and catalogue exported before the
                         manifest, so only what changed is offered again (writes the
                         manifest only)
-    cars                every car of an installed Forza at low detail, in one file for
-                        the viewer
+    cars                every car of an installed Forza at every level of detail, in
+                        one file for the viewer
     catalog             the car catalogue: numbers, names, classes, index, drivetrain
     terrain             cut a piece of Forza terrain out, by world coordinates
 

@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.4.0
+
+- `cars` writes the cars as the game builds them (car file version 2, `H3DCARS2`): the stock body
+  from each car's own scene with every part in place, at the game's finest level of detail and each
+  coarser one, the four wheels as their own parts (rim and brake disc from the game, tyre built to the
+  wheel), and the triangles grouped by material with a kind and plain colour each. Each car is its
+  own gzip member in the file, so the viewer unpacks only the cars it draws. Version 1 files are still
+  read; `write_pack_v1` writes one. A full install takes about 5 minutes and about 1.7 GB.
+
 ## 1.3.0
 
 - Courses FH Companion has not named (`course_<x>_<z>_to_<x>_<z>` folders) are courses too: matched to

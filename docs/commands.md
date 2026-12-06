@@ -14,7 +14,7 @@ folder without installing it, `python -m heat3d_ext_forza <command> ...`).
 | [`courses`](#courses) | a recorded lap library | runs `course` on every course in it |
 | [`races`](#races) | an installed Forza | lists every race the game defines: what it adds, what it hides, venues, the state of its export |
 | [`terrain`](#terrain) | a Forza track folder | cuts a region by world coordinates |
-| [`cars`](#cars) | an installed Forza | every car at low detail, in one file for the viewer's Race analysis tab |
+| [`cars`](#cars) | an installed Forza | every car at every level of detail, in one file for the viewer's Race analysis tab |
 | [`catalog`](#catalog) | an installed Forza | the car list: numbers, names, classes, index, drivetrain |
 | [`adopt`](#adopt) | earlier exports | records them, so only courses with newer laps (or a game update) are offered again |
 | [`identify`](#identify) | a file | says whether it is a Forza `.minizip` or ForzaTech model, and what is in it |
@@ -256,8 +256,9 @@ heat3d-forza-maps terrain "<game>\media\Tracks\<map>" --route route.json -o map.
 heat3d-forza-maps cars [-o FILE] [--game FOLDER]
 ```
 
-Every car of an installed Forza at the game's own low detail, in one file for
-the viewer's race tab. Takes seconds and writes about 5 MB. See
+Every car of an installed Forza in the game's full detail and its coarser
+levels, wheels as their own parts, in one file for the viewer's race tab. About
+5 minutes and 1.7 GB for a full install. See
 [Forza cars](forza-cars.md).
 
 ## identify

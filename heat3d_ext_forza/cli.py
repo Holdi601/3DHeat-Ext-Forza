@@ -518,12 +518,15 @@ def _with_venues(track, driven, corridor, low, high, margin):
 
 def _cars(args) -> int:
     """
-    Every car of an installed Forza, at the game's own reduced quality, in one
-    file for the viewer's race tab. Run it again when the game gets new cars.
+    Every car of an installed Forza as the game draws it - each level of detail,
+    the wheels apart - in one file for the viewer's race tab. Run it again when
+    the game gets new cars.
     """
+    import time
+
     from heat3d_gamefiles import levelshome
 
-    from .forzacars import cars_of_game, read_car, write_pack
+    from .forzacars import cars_of_game, read_car_v2, write_pack
     from .forzainstall import game_folders
 
     if args.game:
@@ -539,23 +542,32 @@ def _cars(args) -> int:
         print(f"{game} has no media/Cars folder", file=sys.stderr)
         return 2
     print(f"reading {len(archives)} cars from {game}")
-    cars, without, failed = [], [], []
-    for archive in archives:
-        try:
-            car = read_car(archive)
-        except Exception as error:
-            failed.append(f"{archive.name}: {error}")
-            continue
-        if car is None:
-            without.append(archive.name)
-        else:
-            cars.append(car)
+    without, failed = [], []
+    started = time.monotonic()
+    written = 0
+
+    def cars():
+        nonlocal written
+        for n, archive in enumerate(archives, 1):
+            try:
+                car = read_car_v2(archive)
+            except Exception as error:
+                failed.append(f"{archive.name}: {error}")
+                continue
+            if car is None:
+                without.append(archive.name)
+                continue
+            written += 1
+            if n % 25 == 0:
+                print(f"  {n} of {len(archives)} read, {time.monotonic() - started:.0f} s")
+            yield car
+
     out = args.out or levelshome.default("forza.h3dcars", "forza")
     out.parent.mkdir(parents=True, exist_ok=True)
-    size = write_pack(cars, out, source=game.name)
-    print(f"{out}: {len(cars)} cars, {size / 1e6:.1f} MB")
+    size = write_pack(cars(), out, source=game.name)
+    print(f"{out}: {written} cars, {size / 1e6:.1f} MB, {time.monotonic() - started:.0f} s")
     if without:
-        print(f"no stand-in model in {len(without)}: {', '.join(without)}")
+        print(f"no car scene in {len(without)}: {', '.join(without)}")
     for line in failed:
         print(f"failed: {line}", file=sys.stderr)
     return 1 if failed else 0
@@ -1093,7 +1105,7 @@ def _parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--game", type=Path, default=None, help="the game's folder, if not the installed one found")
 
-    p = sub.add_parser("cars", help="every car of an installed Forza at low detail, in one file for the viewer")
+    p = sub.add_parser("cars", help="every car of an installed Forza at every level of detail, in one file for the viewer")
     p.add_argument(
         "-o", "--out", type=Path, default=None,
         help="the file to write (default $HEAT3D_LEVELS/forza/forza.h3dcars, else ./forza.h3dcars)",

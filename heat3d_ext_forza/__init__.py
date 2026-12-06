@@ -1,3 +1,3 @@
 """Courses, races and cars out of an installed Forza (Horizon or Motorsport, the ForzaTech engine) for the 3DHeat viewer."""
 
-__version__ = "1.3.0"
+__version__ = "1.4.0"
