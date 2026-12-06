@@ -147,13 +147,15 @@ options:
 ## `cars`
 
 ```text
-usage: heat3d-forza-maps cars [-h] [-o OUT] [--game GAME]
+usage: heat3d-forza-maps cars [-h] [-o OUT] [--game GAME] [--library LIBRARY]
 
 options:
-  -h, --help     show this help message and exit
-  -o, --out OUT  the file to write (default $HEAT3D_LEVELS/forza/forza.h3dcars, else
-                 ./forza.h3dcars)
-  --game GAME    the game's folder, if not the installed one found
+  -h, --help         show this help message and exit
+  -o, --out OUT      the file to write (default $HEAT3D_LEVELS/forza/forza.h3dcars, else
+                     ./forza.h3dcars)
+  --game GAME        the game's folder, if not the installed one found
+  --library LIBRARY  the lap library the tyres are measured from (default: FH Companion's,
+                     under %LOCALAPPDATA%)
 ```
 
 ## `catalog`

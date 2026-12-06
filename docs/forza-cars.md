@@ -57,8 +57,14 @@ in its stock form:
   triangles), down to a few thousand triangles.
 - **The four wheels** as their own parts: rim and brake disc as the game
   places them, with a tyre built around the rim. The game sets tyre size at
-  run time, so the tyre's size is worked out from the brake disc and the
-  wheel arch.
+  run time, so the tyre is measured from your laps where you have driven the
+  car: the laps of a lap library (FH Companion's by default, `--library`)
+  record the car's speed and each wheel's spin, and on straight, steady
+  stretches where no tyre slips, speed / spin is the tyre's rolling radius.
+  The median of many such samples, front and rear apart, sizes the tyre, and
+  with it how high the car stands. A car you have not driven, or an axle
+  that always slipped, gets an estimate from the brake disc and the wheel
+  arch.
 - **Materials**: each part's triangles grouped by material, each material with
   a kind (paint, glass, chrome, rubber, light, tail light, interior, ...) and
   a plain colour for that kind.
@@ -82,7 +88,8 @@ elsewhere ([`forzacars.py`](https://github.com/Holdi601/3DHeat-Ext-Forza/blob/ma
 Each `cars` entry: `key`, `ordinals` (the car's numbers as the telemetry
 states them), `make`, `model`, `year`, `height` and `length` (m), `wheels`
 (front left, front right, rear left, rear right, each `[x, y, z, radius]`, m),
-`lights` (tail-light points `[x, y, z]`, m), `materials` (`name`, `kind`,
+`lights` (tail-light points `[x, y, z]`, m), `wheelSize` (`telemetry` when
+the tyres were measured from laps, else `estimate`), `materials` (`name`, `kind`,
 `colour` `[r, g, b]` 0-1, optional `alpha`), and `lods`, the finest first.
 
 Each level of detail is `{parts}`; each part is `name`, `role` (`body` or

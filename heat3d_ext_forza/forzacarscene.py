@@ -302,8 +302,8 @@ SIDEWALL = 0.32
 DISC_CLEARANCE = 0.05
 
 
-def _material_index(scene: CarScene, name: str, path: str, part: str) -> int:
-    kind = material_kind(name, path, part)
+def _material_index(scene: CarScene, name: str, path: str, part: str, kind: str | None = None) -> int:
+    kind = kind or material_kind(name, path, part)
     key = f"{name}|{kind}"
     for i, m in enumerate(scene.materials):
         if m["_key"] == key:
@@ -326,7 +326,7 @@ def _rigid(matrix) -> bool:
     return bool(np.allclose(r @ r.T, np.eye(3), atol=0.02))
 
 
-def read_scene(archive, *, wheel_radius=None, box=None) -> CarScene | None:
+def read_scene(archive, *, wheel_radius=None, box=None, tyres=None) -> CarScene | None:
     """
     The stock car of an archive, every level, or None for an archive with no car
     scene. `wheel_radius(hub)` gives a wheel's outer radius where it is known
@@ -395,11 +395,17 @@ def read_scene(archive, *, wheel_radius=None, box=None) -> CarScene | None:
                     if slot and slot not in wheel_places:
                         wheel_places[slot] = place.matrix
                 for level in range(LEVELS):
-                    for s in subs:
-                        if not s.at_lod(level) or kinds[s.material] in ("blur", "tyre"):
-                            continue
+                    solid = [s for s in subs if s.at_lod(level) and kinds[s.material] not in ("blur", "tyre")]
+                    if not solid:
+                        # The far levels have only the disc the game shows for a spinning wheel: there it
+                        # is the wheel, drawn as its rim.
+                        solid = [s for s in subs if s.at_lod(level) and kinds[s.material] == "blur"]
+                    for s in solid:
                         f = faces_all[s.first // 3 : s.first // 3 + s.triangles]
-                        piece = _piece(verts, [(f, mat_of[s.material])], np.eye(4))
+                        material = mat_of[s.material]
+                        if kinds[s.material] == "blur":
+                            material = _material_index(scene, scene.materials[material]["name"], "", path, kind="rim")
+                        piece = _piece(verts, [(f, material)], np.eye(4))
                         piece.source = part
                         wheel_model[level].append(piece)
                 continue
@@ -452,7 +458,8 @@ def read_scene(archive, *, wheel_radius=None, box=None) -> CarScene | None:
         axle = [sizes[s] for s in WHEEL_SLOTS if s[1] == slot[1] and s in sizes and sizes[s][0] > 0]
         disc_r = float(np.mean([a[0] for a in axle])) if axle else 0.0
         offset = float(np.mean([a[1] for a in axle])) if axle else 0.0
-        scene.wheels.append(_wheel(scene, wheel_model, wheel_places[slot], discs[slot], radius_of, disc_r, offset))
+        measured = tyres.of(slot[1] == "f") if tyres is not None else None
+        scene.wheels.append(_wheel(scene, wheel_model, wheel_places[slot], discs[slot], radius_of, disc_r, offset, measured))
     for m in scene.materials:
         m.pop("_key", None)
     if not any(scene.body):
@@ -551,7 +558,8 @@ def _disc(place, pieces: list) -> tuple[float, float]:
     return float(max(np.ptp(pts[:, 1]), np.ptp(pts[:, 2])) / 2), float(abs(np.dot(centre - face, inward)))
 
 
-def _wheel(scene: CarScene, model: list, place, discs: list, radius_of, disc_r: float, offset: float) -> Wheel:
+def _wheel(scene: CarScene, model: list, place, discs: list, radius_of, disc_r: float, offset: float,
+           measured: float | None = None) -> Wheel:
     """
     One wheel: the game's rim, sized, and a tyre round it.
 
@@ -562,7 +570,9 @@ def _wheel(scene: CarScene, model: list, place, discs: list, radius_of, disc_r: 
     `DISC_CLEARANCE`, the tyre is as wide as twice the disc's centre lies in
     from the rim's face (the disc sits mid-wheel), and its outer radius is the
     one `radius_of` measures (the arch over it), at most a deep sidewall more
-    than the rim's, else the rim's plus a sidewall. The scene puts the rim's
+    than the rim's, else the rim's plus a sidewall. A `measured` radius (from
+    the laps driven in the car) is the tyre's outer radius as it is, the rim
+    kept inside it. The scene puts the rim's
     face where the carbin places the model; the tyre is the game's shape for
     one, rebuilt at this size: a rounded band of 48 steps at the finest level.
     """
@@ -571,12 +581,17 @@ def _wheel(scene: CarScene, model: list, place, discs: list, radius_of, disc_r: 
     face = place[3, :3]
     inward = place[0, :3] / (np.linalg.norm(place[0, :3]) or 1.0)
     rim_r = disc_r + DISC_CLEARANCE if disc_r > 0.05 else None
-    outer = radius_of(face.copy())
-    if rim_r is None:
-        rim_r = (outer or 0.33) * (1 - SIDEWALL)
-    if outer is None or outer < rim_r + 0.04:
-        outer = rim_r / (1 - SIDEWALL)
-    outer = min(outer, rim_r + 0.13 + max(0.0, rim_r - 0.25))
+    if measured:
+        outer = float(measured)
+        if rim_r is None or rim_r > outer - 0.04:
+            rim_r = outer * (1 - SIDEWALL)
+    else:
+        outer = radius_of(face.copy())
+        if rim_r is None:
+            rim_r = (outer or 0.33) * (1 - SIDEWALL)
+        if outer is None or outer < rim_r + 0.04:
+            outer = rim_r / (1 - SIDEWALL)
+        outer = min(outer, rim_r + 0.13 + max(0.0, rim_r - 0.25))
     tyre_width = float(np.clip(2 * offset + 0.04, 0.12, 0.42)) if offset > 0.03 else float(np.clip(0.7 * outer, 0.12, 0.42))
     rim_width = tyre_width / 1.12
     hub = face + inward * rim_width / 2

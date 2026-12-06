@@ -12,6 +12,10 @@
   each material), not by its place in the file; read by place, the Mustang's and E36's body panels
   came out as the black inner-panel material. Painted and powder-coated metal is drawn plain grey,
   not chrome, and the car file lists only the materials some face uses.
+- A car's tyres are measured from the laps you drove it in (`--library`, FH Companion's by default):
+  speed over wheel spin on straight, steady stretches where no tyre slips, the median front and rear
+  apart. The wheels, and so the car's ride height, take that size; the car's `wheelSize` says
+  `telemetry`. Cars never driven keep the estimate from brake disc and wheel arch.
 
 ## 1.3.0
 

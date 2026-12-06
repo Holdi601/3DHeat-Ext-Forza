@@ -310,27 +310,34 @@ class CarV2:
     materials: list[dict]
     #: Per level, finest first: [(name, role, wheel or None, pivot, [Piece])].
     lods: list[list[tuple]]
+    #: Where the wheels' size comes from: "telemetry" (measured from laps) or "estimate".
+    wheel_size: str = "estimate"
 
     @property
     def ground(self) -> float:
         return sum(w[1] - w[3] for w in self.wheels) / len(self.wheels)
 
 
-def read_car_v2(archive: str | Path) -> CarV2 | None:
+def read_car_v2(archive: str | Path, laps: dict[int, list[Path]] | None = None) -> CarV2 | None:
     """
     A car archive's stock car, every level, or None for an archive with no car
-    scene or stand-in (traffic props). Its numbers and wheels as `read_car`.
+    scene or stand-in (traffic props). Its numbers and wheels as `read_car`;
+    the tyres measured from `laps` (car number -> lap files, `lap_files`)
+    where the car was driven, each axle without enough samples estimated.
     """
     import numpy as np
 
     from .forzacarscene import read_scene
+    from .forzatyres import tyre_size
 
     shell = read_car(archive)
     if shell is None:
         return None
     archive = Path(archive)
     box = (shell.positions.min(axis=0), shell.positions.max(axis=0))
-    scene = read_scene(archive, wheel_radius=lambda hub: wheel_radius(shell.positions, hub), box=box)
+    driven = [lap for n in shell.ordinals for lap in (laps or {}).get(n, [])]
+    tyres = tyre_size(driven, shell.ordinals) if driven else None
+    scene = read_scene(archive, wheel_radius=lambda hub: wheel_radius(shell.positions, hub), box=box, tyres=tyres)
     if scene is None:
         return None
     wheels = [
@@ -358,6 +365,7 @@ def read_car_v2(archive: str | Path) -> CarV2 | None:
         lights=[[float(v) for v in p] for p in shell.lights],
         materials=scene.materials,
         lods=lods,
+        wheel_size="telemetry" if tyres is not None else "estimate",
     )
 
 
@@ -493,6 +501,7 @@ def write_pack(cars: list[CarV2], path: str | Path, *, game: str = GAME, source:
                 "length": round(float(np.ptp(body[:, 2])), 3),
                 "wheels": [[round(float(v), 4) for v in w] for w in car.wheels],
                 "lights": [[round(float(v), 4) for v in p] for p in car.lights],
+                "wheelSize": car.wheel_size,
                 "materials": materials,
                 "lods": lods,
                 "dataAt": at, "dataBytes": len(packed), "rawBytes": len(raw),

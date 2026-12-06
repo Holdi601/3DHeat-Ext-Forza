@@ -527,7 +527,9 @@ def _cars(args) -> int:
     from heat3d_gamefiles import levelshome
 
     from .forzacars import cars_of_game, read_car_v2, write_pack
+    from .forzacatalog import companion_home
     from .forzainstall import game_folders
+    from .forzatyres import lap_files
 
     if args.game:
         games = [Path(args.game)]
@@ -541,16 +543,19 @@ def _cars(args) -> int:
     if not archives:
         print(f"{game} has no media/Cars folder", file=sys.stderr)
         return 2
-    print(f"reading {len(archives)} cars from {game}")
+    library = Path(args.library) if args.library else companion_home() / "laps"
+    laps = lap_files(library)
+    print(f"reading {len(archives)} cars from {game}; tyres measured from the laps of {len(laps)} cars in {library}")
     without, failed = [], []
+    measured = 0
     started = time.monotonic()
     written = 0
 
     def cars():
-        nonlocal written
+        nonlocal written, measured
         for n, archive in enumerate(archives, 1):
             try:
-                car = read_car_v2(archive)
+                car = read_car_v2(archive, laps)
             except Exception as error:
                 failed.append(f"{archive.name}: {error}")
                 continue
@@ -558,6 +563,7 @@ def _cars(args) -> int:
                 without.append(archive.name)
                 continue
             written += 1
+            measured += car.wheel_size == "telemetry"
             if n % 25 == 0:
                 print(f"  {n} of {len(archives)} read, {time.monotonic() - started:.0f} s")
             yield car
@@ -565,7 +571,8 @@ def _cars(args) -> int:
     out = args.out or levelshome.default("forza.h3dcars", "forza")
     out.parent.mkdir(parents=True, exist_ok=True)
     size = write_pack(cars(), out, source=game.name)
-    print(f"{out}: {written} cars, {size / 1e6:.1f} MB, {time.monotonic() - started:.0f} s")
+    print(f"{out}: {written} cars ({measured} with tyres measured from laps), {size / 1e6:.1f} MB, "
+          f"{time.monotonic() - started:.0f} s")
     if without:
         print(f"no car scene in {len(without)}: {', '.join(without)}")
     for line in failed:
@@ -1111,6 +1118,10 @@ def _parser() -> argparse.ArgumentParser:
         help="the file to write (default $HEAT3D_LEVELS/forza/forza.h3dcars, else ./forza.h3dcars)",
     )
     p.add_argument("--game", type=Path, default=None, help="the game's folder, if not the installed one found")
+    p.add_argument(
+        "--library", default=None,
+        help="the lap library the tyres are measured from (default: FH Companion's, under %%LOCALAPPDATA%%)",
+    )
 
     p = sub.add_parser("catalog", help="the car catalogue: numbers, names, classes, index, drivetrain")
     p.add_argument(

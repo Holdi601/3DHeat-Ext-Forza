@@ -167,7 +167,8 @@ def make_archive(folder: Path) -> Path:
     door_p, door_f = box((-0.05, -0.4, -1.0), (0.05, 0.2, 0.0))
     door = car_part(door_p, door_f, [(0, 2, 0x7, 0, 12)], ["carpaint"])
     wheel_p, wheel_f = box((0.0, -0.14, -0.14), (0.06, 0.14, 0.14))
-    wheel = car_part(wheel_p, wheel_f, [(0, 0, 0x7, 0, 12)], ["aluminum"])
+    # The rim at the finest level; the next has only the spinning-wheel disc, as the game's far levels do.
+    wheel = car_part(wheel_p, wheel_f, [(0, 0, 0x3, 0, 6), (1, 0, 0x4, 6, 6)], ["aluminum", "WheelBlur"])
     disc_p, disc_f = box((-0.01, -0.16, -0.16), (0.02, 0.16, 0.16))
     disc = car_part(disc_p, disc_f, [(0, 0, 0x7, 0, 12)], ["brakerotor"])
     proxy_p, proxy_f = box((-0.95, -0.1, -2.25), (0.95, 1.35, 2.25))
@@ -326,6 +327,10 @@ def test_the_scene_assembles_the_stock_car(tmp_path: Path):
     assert fl.radius > 0.2 and fl.width > 0.1
     assert any(p.source == "tst_rotorlf.modelbin@<root>" or "rotor" in p.source for p in fl.pieces[0])
     assert any(p.source == "tyre" for p in fr.pieces[0])
+    # Where the wheel is only its blur disc, the disc is the wheel, drawn as a rim, with its tyre.
+    far = [p for p in fl.pieces[1] if p.source != "tyre" and "rotor" not in p.source]
+    assert far and all(scene.materials[int(m)]["kind"] == "rim" for p in far for m in p.materials)
+    assert any(p.source == "tyre" for p in fl.pieces[1])
 
 
 # ------------------------------------------------------------------ the file
@@ -401,3 +406,28 @@ def test_the_version_2_file_round_trips(tmp_path: Path):
     assert "unused" not in [m["name"] for m in first["materials"]]
     assert json.loads(json.dumps(header)) == header
     assert gzip.decompress(raw[first["dataAt"] : first["dataAt"] + first["dataBytes"]]) == buf
+    assert first["wheelSize"] == "estimate"
+
+
+def test_tyres_measured_from_laps_size_the_wheels_and_say_so(tmp_path: Path):
+    from heat3d_ext_forza.forzatyres import lap_files
+
+    from .test_forzatyres import make_lap
+
+    archive = make_archive(tmp_path)
+    estimated = read_car_v2(archive)
+    library = tmp_path / "laps"
+    make_lap(library / "Course" / "A" / "Test Car '01 (car4242)" / "t" / "untagged" / "lap.json.tele.gz", 4242, 0.345, 0.36)
+    car = read_car_v2(archive, lap_files(library))
+    assert car.wheel_size == "telemetry" and estimated.wheel_size == "estimate"
+    assert [w[3] for w in car.wheels] == pytest.approx([0.345, 0.345, 0.36, 0.36])
+    # The hubs stay where the car has them, so the car stands as high as its tyres make it.
+    assert np.array([w[:3] for w in car.wheels]) == pytest.approx(np.array([w[:3] for w in estimated.wheels]), abs=0.03)
+    assert car.ground == pytest.approx(sum(w[1] - w[3] for w in car.wheels) / 4)
+    tyre = next(p for p in next(pc for name, *_, pc in car.lods[0] if name == "wheelFL") if p.source == "tyre")
+    hub = np.array(car.wheels[0][:3])
+    assert np.linalg.norm((tyre.positions - hub)[:, 1:], axis=1).max() == pytest.approx(0.345, abs=0.01)
+    # Laps of another car measure nothing.
+    other = tmp_path / "other"
+    make_lap(other / "Other (car7)" / "lap.json.tele.gz", 7, 0.3, 0.3)
+    assert read_car_v2(archive, lap_files(other)).wheel_size == "estimate"

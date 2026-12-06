@@ -253,12 +253,14 @@ heat3d-forza-maps terrain "<game>\media\Tracks\<map>" --route route.json -o map.
 ## cars
 
 ```
-heat3d-forza-maps cars [-o FILE] [--game FOLDER]
+heat3d-forza-maps cars [-o FILE] [--game FOLDER] [--library FOLDER]
 ```
 
 Every car of an installed Forza in the game's full detail and its coarser
-levels, wheels as their own parts, in one file for the viewer's race tab. About
-5 minutes and 1.7 GB for a full install. See
+levels, wheels as their own parts, in one file for the viewer's race tab. A
+car's tyres are measured from the laps of the lap library (FH Companion's by
+default) where you have driven it. About 5 minutes and 1.7 GB for a full
+install, a few minutes more with many laps. See
 [Forza cars](forza-cars.md).
 
 ## identify
