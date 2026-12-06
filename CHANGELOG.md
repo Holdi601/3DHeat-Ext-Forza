@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.5.0
+
+- Courses (course format 3, older ones are re-exported): cut-out surfaces - chain-link fences, nets,
+  leaves, impostor cards - are drawn as the game draws them, with their texture's alpha (PNG, glTF
+  `alphaMode` MASK, cutoff 0.5, both sides), not left out when mostly holes.
+- Models the game builds in place (bridges, motorways) whose box reached the corridor but whose geometry
+  runs nowhere near the driving (more than 30 m above or below it everywhere inside the corridor) are left
+  out: a motorway's tunnels under the hills and its viaducts in the valley floated below the terrain.
+
 ## 1.4.0
 
 - `cars` writes the cars as the game builds them (car file version 2, `H3DCARS2`): the stock body

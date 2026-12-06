@@ -312,22 +312,24 @@ out orange.
 
 ### See-through surfaces
 
-Chain-link fences and nets are single quads with holes in the texture's alpha.
-Drawn solid, a fence is a wall across the view of the track. Surfaces whose
+Chain-link fences, nets, leaves and impostor cards are single quads with holes
+in the texture's alpha. The game cuts them out (alpha test); so does the course:
+the surface is written with its texture as PNG, keeping the alpha, and glTF
+`alphaMode` MASK with a cutoff of 0.5, drawn from both sides. Surfaces whose
 material shader matches `alphatest`, `alphablend`, `transmissive`, `anim_flag`,
 `impostor`, `branch`, `bush` or `tree` are tested:
 
-- The texture's opacity is averaged over a 32 x 32 grid.
+- The texture's opacity is averaged over a 32 x 32 grid; a texture with no cell
+  below 0.5 has no holes, and the surface stays solid (JPEG).
 - Per surface (every cut-out triangle sharing one texture), four points per
   triangle are sampled in UV space and weighted by the triangle's UV area.
-- If the average opacity is at least 0.05 and below **0.5**, the whole surface is
-  left out. Below 0.05 the alpha clearly means something else to its shader (a
-  warning sign that samples 0.01), and the surface is kept solid.
-- A model whose every surface was left out is reported:
-  `N models left out as see-through (mostly holes in their texture)`.
+- If the average opacity is below 0.05 the alpha clearly means something else
+  to its shader (a warning sign that samples 0.01), and the surface stays solid.
+  Otherwise it is cut out (its part is named `... cut-out`).
 
-The tool judges the whole surface rather than one triangle at a time. Judged
-per triangle, half of every quad survived and fences came out as rows of teeth.
+The tool judges the whole surface rather than one triangle at a time. Before
+course format 3 (1.5.0) a surface that was mostly holes was left out whole,
+since drawn solid it was a wall across the view of the track.
 
 ### Buildings drawn whole
 
@@ -379,6 +381,12 @@ world position, as terrain does, so nothing has to place them:
   whole map, once per run.
 - Ground parts are never drawn coarser and never left out to fit the budget,
   like kerbs.
+- Any other one (a bridge, a motorway) is kept only where it comes near the
+  driving: some point of it inside the corridor within **30 m** of the driven
+  line's height (`VERTICAL_REACH`). A long motorway's box reaches into many
+  corridors, and without this its tunnels under the hills and its viaducts in
+  the valley below floated beneath the exported terrain. Reported as
+  `N built-in-place models left out: nowhere near the driving`.
 
 **A venue is cut whole.** When the driving touches a venue's own ground
 (`ground:venue`), the corridor is widened to that ground's whole footprint plus
@@ -401,10 +409,10 @@ Distance bands, budget, and which copies go when the budget is too small are on
     12 of 107 models drawn at a coarser level to fit the budget
     174 buildings drawn whole from the game's own stand-ins (which replace 5,120 modular pieces)
     120,000 of 125,000 copies left out to fit the budget, the smallest and furthest from the driving first (--detail-budget raises it)
-    2 models left out as see-through (mostly holes in their texture): fence_a, net_b
     3 placed names have no model in the archives: ...
     venue: the driving passes through 2 pieces of a site's own ground (plt_example_floor_a, plt_example_lawn_a)
     1 models drawn where the game builds them in place (plinths, bridges)
+    3 built-in-place models left out: nowhere near the driving (tunnels, roads below)
     event layer (route 1234): 1,200 copies in barriers, decals, infrastructure, props
     40 free-roam objects left out: the race takes them away
     switched-on layers: 12 copies in 2 (rt_0, tag_example)

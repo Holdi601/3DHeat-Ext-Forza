@@ -523,6 +523,9 @@ class Level:
     #: Index into `Model.textures` per triangle and variant, -1 for none:
     #: (triangles, variants).
     texture: np.ndarray
+    #: Per triangle: cut out where its texture's alpha is below half (glTF
+    #: MASK), as the game's alpha-tested shaders do. None: nothing is.
+    cutout: np.ndarray | None = None
 
     @property
     def triangles(self) -> int:
@@ -605,7 +608,8 @@ class ModelShelf:
         self.textures = textures
         self.season = season
         self._cache: dict[str, Model | None] = {}
-        #: Models left out whole because every surface was see-through.
+        #: Models left out whole because every surface was see-through (none since
+        #: cut-out surfaces are drawn as MASK; kept for the summary).
         self.see_through: set[str] = set()
         self.cut_away = False
 
@@ -738,7 +742,7 @@ class ModelShelf:
     def _level(self, parts, textures) -> Level | None:
         from heat3d_gamefiles.glb import compute_normals
 
-        positions, normals, uvs, faces, texture = [], [], [], [], []
+        positions, normals, uvs, faces, texture, masked_faces = [], [], [], [], [], []
         offset = 0
         any_uvs = False
         for geometry, keep, face_texture, cutout in parts:
@@ -753,9 +757,9 @@ class ModelShelf:
                 if missing.any():
                     tex[missing[chosen].any(axis=1)] = -1
                     uv = np.where(missing[:, None], 0.0, uv)
+            masked = np.zeros(len(chosen), dtype=bool)
             if uv is not None and self.textures is not None and cut.any():
-                kept = self._cut(chosen, tex[:, 0], cut, uv, textures)
-                chosen, tex = chosen[kept], tex[kept]
+                masked = self._masked(chosen, tex[:, 0], cut, uv, textures)
             if not len(chosen):
                 continue
             used, inverse = np.unique(chosen, return_inverse=True)
@@ -774,6 +778,7 @@ class ModelShelf:
                 tex = np.full(tex.shape, -1, dtype=np.int32)
             faces.append(compact + offset)
             texture.append(tex)
+            masked_faces.append(masked)
             offset += len(used)
         if not faces:
             return None
@@ -783,21 +788,26 @@ class ModelShelf:
             uvs=np.concatenate(uvs) if any_uvs else None,
             faces=np.concatenate(faces),
             texture=np.concatenate(texture),
+            cutout=np.concatenate(masked_faces),
         )
 
-    def _cut(self, faces, texture, cutout, uv, textures):
+    def _masked(self, faces, texture, cutout, uv, textures):
         """
-        Drop cut-out surfaces whose texture is mostly holes.
+        Which cut-out triangles are drawn cut out by their texture's alpha
+        (glTF MASK): a chain-link fence, a tree's leaves, a net.
 
-        Decided per surface - every cut-out triangle sharing one texture - and
-        not per triangle. A chain-link panel is a quad; judged a triangle at a
-        time, the half whose samples happen to land on a post survives and the
-        other does not, and a fence becomes a row of grey teeth. So the texture's
-        opacity is averaged over the whole surface, four samples a triangle
-        weighted by its area in the texture, and the surface is kept or left out
-        entire.
+        Decided per surface - every cut-out triangle sharing one texture - by
+        its texture's opacity averaged over the surface, four samples a
+        triangle weighted by its area in the texture. A surface that is nearly
+        all holes (under `NOT_A_MASK`) is reading an alpha that means something
+        else to its shader, and is drawn solid; so is one whose texture has no
+        holes at all.
+
+        Before textures could be cut out, a surface that was mostly holes was
+        left out whole (drawn solid, a chain-link panel is a wall across the
+        view of the track); with MASK it stays, as the game draws it.
         """
-        keep = np.ones(len(faces), dtype=bool)
+        masked = np.zeros(len(faces), dtype=bool)
         corners = uv[faces]  # (n, 3, 2)
         weights = np.array(
             [[1 / 3, 1 / 3, 1 / 3], [2 / 3, 1 / 6, 1 / 6], [1 / 6, 2 / 3, 1 / 6], [1 / 6, 1 / 6, 2 / 3]]
@@ -810,7 +820,7 @@ class ModelShelf:
             if index < 0:
                 continue
             coverage = self.textures.coverage(textures[index])
-            if coverage is None:
+            if coverage is None or coverage.min() >= 0.5:
                 continue
             these = cutout & (texture == index)
             size = coverage.shape[0]
@@ -818,10 +828,42 @@ class ModelShelf:
             v = np.clip((points[these, :, 1] % 1.0) * size, 0, size - 1).astype(int)
             opacity = coverage[v, u].mean(axis=1)
             mean = np.average(opacity, weights=area[these])
-            if NOT_A_MASK <= mean < CUTOUT_COVERAGE:
-                keep[these] = False
-                self.cut_away = True
-        return keep
+            if mean >= NOT_A_MASK:
+                masked[these] = True
+        return masked
+
+
+#: How far above or below the driving a built-in-place model (a bridge, a
+#: motorway) may run and still be part of the course. One whose every point
+#: inside the corridor is further than this is a road passing through the
+#: corridor's box at another height - a motorway tunnel under the hills, a
+#: highway in the valley below - and is left out, as the terrain over or around
+#: it is not exported.
+VERTICAL_REACH = 30.0
+
+
+def near_the_driving(points: np.ndarray, route, corridor, reach: float = VERTICAL_REACH) -> bool:
+    """Whether a world-space model's points come near the driving: inside the corridor, within `reach` metres in height."""
+    if route is None:
+        return True
+    route = np.asarray(route, dtype=np.float64)
+    if route.ndim != 2 or route.shape[1] < 3 or not len(route) or not len(points):
+        return True
+    pts = np.asarray(points, dtype=np.float64)
+    if len(pts) > 4000:
+        pts = pts[np.linspace(0, len(pts) - 1, 4000).astype(np.int64)]
+    if corridor is not None:
+        inside = corridor.contains(pts[:, [0, 2]])
+        if not np.any(inside):
+            return False
+        pts = pts[np.asarray(inside, dtype=bool)]
+    line = route[:: max(1, len(route) // 4000)]
+    nearest = np.empty(len(pts), dtype=np.int64)
+    for start in range(0, len(pts), 512):
+        chunk = pts[start : start + 512]
+        d = (chunk[:, None, 0] - line[None, :, 0]) ** 2 + (chunk[:, None, 2] - line[None, :, 2]) ** 2
+        nearest[start : start + 512] = d.argmin(axis=1)
+    return bool((np.abs(pts[:, 1] - line[nearest, 1]) <= reach).any())
 
 
 def place(level: Level, instances: np.ndarray):
@@ -904,6 +946,9 @@ class Placed:
     #: other world-space models (bridges) were drawn.
     venue: list[str] = field(default_factory=list)
     world: int = 0
+    #: World-space models whose box reached the corridor but whose geometry runs
+    #: nowhere near the driving (a motorway tunnel deep under the hills).
+    off_route: int = 0
     #: Free-roam copies left out because the race hides them, and a venue's
     #: ground it hides but that is kept, its replacement not being shipped.
     hidden: int = 0
@@ -928,6 +973,8 @@ class Placed:
             )
         if self.world:
             lines.append(f"    {self.world} models drawn where the game builds them in place (plinths, bridges)")
+        if self.off_route:
+            lines.append(f"    {self.off_route} built-in-place models left out: nowhere near the driving (tunnels, roads below)")
         race = f"route {self.route_id}" if self.route_id is not None else "no matched route"
         if self.event:
             lines.append(
@@ -1066,7 +1113,7 @@ def place_in_box(
         return _place(
             track, low, high, categories, budget, models, _plane(route, low, high), corridor,
             route_id if route_id is not None else getattr(route_assets, "id", None),
-            route_assets, hidden_world,
+            route_assets, hidden_world, route3d=route,
         )
     finally:
         if shelf is not None:
@@ -1100,7 +1147,7 @@ def _covered(points: np.ndarray, boxes: np.ndarray) -> np.ndarray:
 
 def _place(
     track, low, high, categories, budget, models: ModelShelf, route: np.ndarray, corridor=None, route_id=None,
-    route_assets=None, hidden_world=frozenset(),
+    route_assets=None, hidden_world=frozenset(), route3d=None,
 ) -> Placed:
     out = Placed(route_id=route_id)
     hidden = _Hidden(route_assets.hidden if route_assets is not None else np.zeros((0, 3)))
@@ -1232,6 +1279,9 @@ def _place(
         model = models.load(stem)
         if model is None:
             continue
+        if part not in WORLD_GROUND and not near_the_driving(model.levels[-1].positions, route3d, corridor):
+            out.off_route += 1
+            continue
         centre = np.array([[(lo[0] + hi[0]) / 2, (lo[2] + hi[2]) / 2]])
         reach = np.hypot(hi[0] - lo[0], hi[2] - lo[2]) / 2
         distance = np.maximum(route_distance(centre, route) - reach, 0.0)
@@ -1274,17 +1324,25 @@ def _place(
             positions, normals, faces = place(level, copies)
             uvs = np.tile(level.uvs, (len(copies), 1)) if level.uvs is not None else None
             face_texture = np.tile(level.texture[:, variant], len(copies))
+            face_cut = (
+                np.tile(level.cutout, len(copies)) if level.cutout is not None else np.zeros(len(face_texture), dtype=bool)
+            )
             for index in np.unique(face_texture):
                 texture = model.textures[index] if index >= 0 else None
                 image = models.textures.image(texture) if (texture and models.textures) else None
                 if image is None:
                     texture = None
-                name = f"{part} {strip_guid(texture)}" if texture else part
-                blocks[name].append(
-                    (positions, normals, uvs if texture else None, faces[face_texture == index], texture, part)
-                )
-                if texture:
-                    out.textures[texture] = image[:, :, :3]
+                these = face_texture == index
+                for cut in (False, True):
+                    picked = these & (face_cut == cut)
+                    if not picked.any():
+                        continue
+                    cut = cut and texture is not None and image.shape[2] == 4
+                    key = f"{texture}{MASKED}" if cut else texture
+                    name = f"{part} {strip_guid(texture)}{' cut-out' if cut else ''}" if texture else part
+                    blocks[name].append((positions, normals, uvs if texture else None, faces[picked], key, part))
+                    if texture:
+                        out.textures[key] = image if cut else image[:, :, :3]
 
     for name, pieces in blocks.items():
         out.parts[name] = _merge_blocks(pieces)
@@ -1361,6 +1419,11 @@ def _merge_blocks(pieces) -> Mesh:
         texture=pieces[0][4],
         colour=fallback_colour(part),
     )
+
+
+#: Appended to a texture's name for its cut-out copy: the image with its alpha,
+#: drawn as glTF MASK (`Placed.textures` holds it as RGBA).
+MASKED = "#mask"
 
 
 def fallback_colour(part: str) -> tuple[float, float, float]:

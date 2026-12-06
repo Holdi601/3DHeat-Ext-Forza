@@ -376,28 +376,31 @@ class TestSeeThroughSurfaces:
         shelf.models["f_c1"] = (quad(1, 0x2, x=1), [SOLID, SOLID])
         return shelf({"fence": ["f_c0", "f_c1"]}, {"tex0_bclr": coverage})
 
-    def test_a_mostly_holes_surface_is_left_out_whole(self, shelf):
+    def test_a_mostly_holes_surface_is_cut_out_whole(self, shelf):
         """
-        Both triangles of the chain-link quad go, not one: judged a triangle at
-        a time, a fence turns into a row of teeth.
+        Both triangles of the chain-link quad are cut out by its texture's alpha
+        (glTF MASK), not one: judged a triangle at a time, a fence turns into a
+        row of teeth.
         """
         models = self.load(shelf, 0.45)
-        model = models.load("fence_3D")
-        assert model.levels[0].triangles == 2  # only the solid quad
-        assert {model.textures[i] for i in model.levels[0].texture[:, 0]} == {"tex1_bclr"}
+        level = models.load("fence_3D").levels[0]
+        assert level.triangles == 4
+        assert level.cutout.tolist() == [True, True, False, False]
 
-    def test_a_mostly_solid_cut_out_is_kept_whole(self, shelf):
-        assert self.load(shelf, 0.93).load("fence_3D").levels[0].triangles == 4
+    def test_a_cut_out_whose_texture_has_no_holes_is_solid(self, shelf):
+        level = self.load(shelf, 0.93).load("fence_3D").levels[0]
+        assert level.triangles == 4 and not level.cutout.any()
 
     def test_alpha_that_is_nearly_all_zero_is_not_a_mask(self, shelf):
         """A warning sign that samples 0.01 is a sign whose alpha means something else."""
-        assert self.load(shelf, 0.01).load("fence_3D").levels[0].triangles == 4
+        level = self.load(shelf, 0.01).load("fence_3D").levels[0]
+        assert level.triangles == 4 and not level.cutout.any()
 
-    def test_a_model_that_is_only_holes_is_reported_as_such(self, shelf):
+    def test_a_model_that_is_only_holes_is_kept_cut_out(self, shelf):
         shelf.models["n_c0"] = (quad(0, 0x2), [CUTOUT])
         models = shelf({"net": ["n_c0"]}, {"tex0_bclr": 0.3})
-        assert models.load("net_3D") is None
-        assert "net" in models.see_through
+        assert models.load("net_3D").levels[0].cutout.all()
+        assert not models.see_through
 
     def test_decals_draw_nothing_solid(self, shelf):
         shelf.models["d_c0"] = (quad(0, 0x2), [DECAL])
@@ -412,6 +415,29 @@ class TestSeeThroughSurfaces:
         level = shelf({"odd": ["u_c0"]}).load("odd_3D").levels[0]
         assert level.texture[:, 0].tolist() == [-1, -1]
         assert np.isfinite(level.uvs).all()
+
+
+class TestBuiltInPlace:
+    """World-space models whose box reaches the corridor but run elsewhere."""
+
+    class Band:
+        def contains(self, points):
+            return np.abs(np.asarray(points)[:, 1]) < 50  # z within 50 m of the line
+
+    route = np.array([[x, 120.0, 0.0] for x in range(0, 500, 10)], dtype=float)
+
+    def test_a_tunnel_deep_under_the_driving_is_left_out(self):
+        tunnel = np.array([[x, 10.0, 5.0] for x in range(0, 400, 20)], dtype=float)
+        assert not placement.near_the_driving(tunnel, self.route, self.Band())
+
+    def test_a_bridge_the_driving_crosses_is_kept(self):
+        bridge = np.array([[x, 118.0, z] for x in range(100, 140, 5) for z in (-200.0, 0.0, 200.0)], dtype=float)
+        assert placement.near_the_driving(bridge, self.route, self.Band())
+
+    def test_outside_the_corridor_is_left_out_and_no_route_keeps_everything(self):
+        far = np.array([[100.0, 120.0, 400.0]])
+        assert not placement.near_the_driving(far, self.route, self.Band())
+        assert placement.near_the_driving(far, None, self.Band())
 
 
 class TestAWholeBox:

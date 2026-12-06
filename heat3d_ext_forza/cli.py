@@ -271,6 +271,8 @@ def _write_course(
                     faces=mesh.faces + offset,
                     colour=None if texture is not None else mesh.colour,
                     texture=texture,
+                    # A cut-out surface's image keeps its alpha: drawn as glTF MASK.
+                    alpha_cutoff=0.5 if texture is not None and texture.shape[2] == 4 else None,
                     extras=layer,
                 )
             )
@@ -299,8 +301,10 @@ def _write_course(
 
 #: What a Forza course file holds, as its glTF `asset.extras.course_format`
 #: says: 2 adds the race's own layer, a venue's ground and the world-space
-#: models. `courses` re-exports a file older than this.
-COURSE_FORMAT = 2
+#: models; 3 draws cut-out surfaces (fences, leaves) as glTF MASK with their
+#: alpha, and leaves out world-space models that run nowhere near the driving.
+#: `courses` re-exports a file older than this.
+COURSE_FORMAT = 3
 
 
 def course_format(path: Path) -> int:
