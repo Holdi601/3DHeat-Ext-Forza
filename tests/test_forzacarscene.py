@@ -33,7 +33,7 @@ from heat3d_ext_forza.forzacarscene import (
     skeleton,
     stock_models,
 )
-from heat3d_ext_forza.forzatech import read_model
+from heat3d_ext_forza.forzatech import material_order, read_model
 
 from .forza_fixtures import _layout, build_container
 
@@ -93,6 +93,26 @@ def _with_box(model: bytes, scale=(4.0, 4.0, 4.0)) -> bytes:
     for c in m.chunks:
         if c.tag == "Mesh":
             struct.pack_into("<8f", raw, c.offset + c.size - 32, *scale, 0.0, 0.0, 0.0, 0.0, 0.0)
+    return bytes(raw)
+
+
+def _with_ids(model: bytes, slots: list[tuple[str, int]]) -> bytes:
+    """
+    Gives each `MatI` chunk, in order, the tagged fields the game's carry: its
+    slot `Name` and the `Id` a `Mesh` record names it by. The fields go after
+    the chunks; each chunk-table record's second word points at its own.
+    """
+    m = read_model("x.modelbin", model)
+    raw = bytearray(model)
+    mats = [i for i, c in enumerate(m.chunks) if c.tag == "MatI"]
+    for i, (name, number) in zip(mats, slots):
+        at = len(raw)
+        text = name.encode()
+        raw += b"Name"[::-1] + struct.pack("<HH", len(text) << 4, 16)
+        raw += b"Id  "[::-1] + struct.pack("<HH", 4 << 4, 8 + len(text))
+        raw += text + struct.pack("<I", number)
+        struct.pack_into("<I", raw, 20 + 24 * i + 8, at)
+    struct.pack_into("<I", raw, 12, len(raw))
     return bytes(raw)
 
 
@@ -254,6 +274,20 @@ def test_submeshes_are_read_at_the_car_layout_and_must_tile_the_buffer():
     assert car_submeshes(gap) == []
 
 
+def test_a_submesh_names_its_material_by_the_material_s_id_not_its_place():
+    # As a bumper stores it: the chunks run backfacinggeo, chrome (by slot name)
+    # and are numbered 1, 0; the face is chrome and the back is the black hole.
+    p, f = box((0, 0, 0), (1, 1, 1))
+    plain = car_part(p, np.concatenate([f, f]), [(0, 1, 0x3, 0, 12), (1, 1, 0x3, 12, 12)], ["BlackHole", "chrome"])
+    numbered = read_model("m.modelbin", _with_ids(plain, [("backfacinggeo", 1), ("chrome", 0)]))
+    assert material_order(numbered) == {1: 0, 0: 1}
+    assert [s.material for s in car_submeshes(numbered)] == [1, 0]
+    # Without the fields (or with two chunks claiming one id) the number is the place.
+    assert [s.material for s in car_submeshes(read_model("m.modelbin", plain))] == [0, 1]
+    twice = read_model("m.modelbin", _with_ids(plain, [("a", 0), ("b", 0)]))
+    assert material_order(twice) == {} and [s.material for s in car_submeshes(twice)] == [0, 1]
+
+
 @pytest.mark.parametrize(
     "name, path, kind",
     [
@@ -265,6 +299,8 @@ def test_submeshes_are_read_at_the_car_layout_and_must_tile_the_buffer():
         ("detail_ch1", "x\\secondarylights\\taillight.materialbin", "taillight"),
         ("WheelBlur", "", "blur"),
         ("unknown", "", "other"),
+        ("paintedmetal", "", "other"),
+        ("metal_painted_black", "", "other"),
     ],
 )
 def test_a_material_is_a_kind_of_surface(name, path, kind):
@@ -326,6 +362,11 @@ def test_small_pieces_share_one_file_piece():
 def test_the_version_2_file_round_trips(tmp_path: Path):
     car = read_car_v2(make_archive(tmp_path))
     assert car is not None and car.ordinals == [4242]
+    car.materials.insert(0, {"_key": "x", "name": "unused", "kind": "trim", "colour": [0.0, 0.0, 0.0]})
+    for parts in car.lods:
+        for *_, pieces in parts:
+            for piece in pieces:
+                piece.materials += 1
     out = tmp_path / "cars.h3dcars"
     size = write_pack(iter([car, car]), out, source="test")
     raw = out.read_bytes()
@@ -355,5 +396,8 @@ def test_the_version_2_file_round_trips(tmp_path: Path):
     pos = np.frombuffer(buf, "<i2", body["vertices"] * 3, body["vertexAt"]).reshape(-1, 3) / 1000
     assert pos[:, 2].max() == pytest.approx(2.2, abs=0.002)
     assert first["materials"][body["groups"][0][0]]["kind"] in ("paint", "glass")
+    used = {g[0] for lod in first["lods"] for part in lod["parts"] for piece in part["pieces"] for g in piece["groups"]}
+    assert used == set(range(len(first["materials"])))  # every material listed is one some face uses
+    assert "unused" not in [m["name"] for m in first["materials"]]
     assert json.loads(json.dumps(header)) == header
     assert gzip.decompress(raw[first["dataAt"] : first["dataAt"] + first["dataBytes"]]) == buf

@@ -8,6 +8,10 @@
   wheel), and the triangles grouped by material with a kind and plain colour each. Each car is its
   own gzip member in the file, so the viewer unpacks only the cars it draws. Version 1 files are still
   read; `write_pack_v1` writes one. A full install takes about 5 minutes and about 1.7 GB.
+- A car part's submesh names its material by the material's `Id` (a field the model file keeps beside
+  each material), not by its place in the file; read by place, the Mustang's and E36's body panels
+  came out as the black inner-panel material. Painted and powder-coated metal is drawn plain grey,
+  not chrome, and the car file lists only the materials some face uses.
 
 ## 1.3.0
 

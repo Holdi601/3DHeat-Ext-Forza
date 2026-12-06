@@ -75,6 +75,8 @@ class Chunk:
     offset: int
     size: int
     stored: int
+    #: Where the chunk's tagged fields start in the file (`chunk_fields`); 0 for none.
+    meta: int = 0
 
     @property
     def end(self) -> int:
@@ -138,12 +140,12 @@ def read_model(path: str | Path, data: bytes | None = None) -> ModelFile:
     for i in range(count):
         at = MODEL_HEADER + i * MODEL_RECORD
         tag = data[at : at + 4][::-1].decode("ascii", "replace")
-        flags, _name, offset, size, stored = struct.unpack_from("<5I", data, at + 4)
+        flags, meta, offset, size, stored = struct.unpack_from("<5I", data, at + 4)
         if offset + size > len(data):
             raise UnsupportedForza(
                 f"{path.name}: chunk {i} runs to {offset + size} of {len(data)} bytes"
             )
-        chunks.append(Chunk(tag=tag, flags=flags, offset=offset, size=size, stored=stored))
+        chunks.append(Chunk(tag=tag, flags=flags, offset=offset, size=size, stored=stored, meta=meta))
 
     # The chain: each chunk begins where the last one ended, rounded up to four
     # bytes. Nothing in the file states this, so it is evidence rather than a
@@ -439,6 +441,53 @@ def position_box(mesh: bytes):
         raise UnsupportedForza("the Mesh chunk is too short to hold a position box")
     tail = np.frombuffer(mesh[-32:], dtype="<f4")
     return tail[:3].astype(np.float64), tail[4:7].astype(np.float64)
+
+
+def chunk_fields(model: ModelFile, chunk: Chunk) -> dict[str, bytes]:
+    """
+    The tagged fields the chunk table points at for a chunk: a material's
+    `Name` (its slot in the source scene) and `Id`, a submesh's `Name` and
+    `BBox`. Each entry is eight bytes - a four-byte tag (stored reversed), a u16
+    whose high twelve bits are the value's length in bytes, and a u16 offset of
+    the value from the entry - and the first value starts right after the last
+    entry. {} when the chunk has none or they do not parse.
+    """
+    data, at = model._data, chunk.meta
+    if not at or at + 8 > len(data):
+        return {}
+    (first,) = struct.unpack_from("<H", data, at + 6)
+    if first % 8 or not 8 <= first <= 8 * 16:
+        return {}
+    out: dict[str, bytes] = {}
+    for i in range(first // 8):
+        entry = at + 8 * i
+        tag = data[entry : entry + 4][::-1].decode("ascii", "replace").strip()
+        length, offset = struct.unpack_from("<2H", data, entry + 4)
+        start, end = entry + offset, entry + offset + (length >> 4)
+        if end > len(data):
+            return {}
+        out[tag] = data[start:end]
+    return out
+
+
+def material_order(model: ModelFile) -> dict[int, int]:
+    """
+    Which `MatI` chunk each material number a `Mesh` record names is: a car
+    part's records name a material by its `Id` field, which need not be the
+    chunk's place in the file (a bumper whose chunks run `backfacinggeo`,
+    `chrome` numbers them 1, 0). {} when the chunks carry no usable ids, and
+    the number is then the place.
+    """
+    ids: dict[int, int] = {}
+    for place, chunk in enumerate(c for c in model.chunks if c.tag == "MatI"):
+        raw = chunk_fields(model, chunk).get("Id")
+        if raw is None or len(raw) != 4:
+            return {}
+        (number,) = struct.unpack("<I", raw)
+        if number in ids:
+            return {}
+        ids[number] = place
+    return ids
 
 
 def material_names(model: ModelFile) -> list[str]:

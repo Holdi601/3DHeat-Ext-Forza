@@ -423,7 +423,7 @@ def split_pieces(pieces, limit: int = PIECE_VERTICES) -> list[tuple]:
 
 
 def _car_blob(car: CarV2) -> tuple[bytes, list[dict]]:
-    """A car's buffers, and its levels as the header describes them."""
+    """A car's buffers, its levels as the header describes them, and the materials their faces use."""
     import numpy as np
 
     buf = bytearray()
@@ -460,7 +460,15 @@ def _car_blob(car: CarV2) -> tuple[bytes, list[dict]]:
                 part["wheel"] = wheel
             out_parts.append(part)
         lods.append({"parts": out_parts})
-    return bytes(buf), lods
+    # Only the materials some face uses, renumbered in their order.
+    used = sorted({g[0] for lod in lods for part in lod["parts"] for piece in part["pieces"] for g in piece["groups"]})
+    number = {old: new for new, old in enumerate(used)}
+    for lod in lods:
+        for part in lod["parts"]:
+            for piece in part["pieces"]:
+                piece["groups"] = [[number[m], c] for m, c in piece["groups"]]
+    materials = [{k: v for k, v in car.materials[i].items() if k in ("name", "kind", "colour", "alpha")} for i in used]
+    return bytes(buf), lods, materials
 
 
 def write_pack(cars: list[CarV2], path: str | Path, *, game: str = GAME, source: str = "") -> int:
@@ -474,7 +482,7 @@ def write_pack(cars: list[CarV2], path: str | Path, *, game: str = GAME, source:
     with tempfile.TemporaryFile(dir=path.parent) as blobs:
         at = 0
         for car in cars:
-            raw, lods = _car_blob(car)
+            raw, lods, materials = _car_blob(car)
             packed = gzip.compress(raw, 6)
             blobs.write(packed)
             body = np.concatenate([p.positions for _, role, _, _, pieces in car.lods[0] if role == "body" for p in pieces])
@@ -485,7 +493,7 @@ def write_pack(cars: list[CarV2], path: str | Path, *, game: str = GAME, source:
                 "length": round(float(np.ptp(body[:, 2])), 3),
                 "wheels": [[round(float(v), 4) for v in w] for w in car.wheels],
                 "lights": [[round(float(v), 4) for v in p] for p in car.lights],
-                "materials": [{k: v for k, v in m.items() if k in ("name", "kind", "colour", "alpha")} for m in car.materials],
+                "materials": materials,
                 "lods": lods,
                 "dataAt": at, "dataBytes": len(packed), "rawBytes": len(raw),
             })

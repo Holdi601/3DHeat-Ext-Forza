@@ -26,8 +26,9 @@ only the fields before that table are read, and they are checked the same way
 `forzatech.read_submeshes` checks terrain: the material submeshes have to tile
 the index buffer exactly. Offsets, bytes from the start of the record:
 
-- 2: u16 material (`MatI` index); 0xFFFF for a depth-only copy (the shadow
-  caster), which is left out;
+- 2: u16 material: the `Id` of a `MatI` chunk (`forzatech.material_order`),
+  not its place in the file; 0xFFFF for a depth-only copy (the shadow caster),
+  which is left out;
 - 8: u16 the skeleton bone the submesh is modelled about;
 - 10: u16 the levels of detail it belongs to, bit `n + 1` for level `n` (the
   finest also sets bit 0); levels 0 to 5;
@@ -43,7 +44,7 @@ import struct
 import zipfile
 from dataclasses import dataclass, field
 
-from .forzatech import UnsupportedForza, _chunks_by_tag, material_names, material_paths, read_buffer, read_model, read_vertices
+from .forzatech import UnsupportedForza, _chunks_by_tag, material_names, material_order, material_paths, read_buffer, read_model, read_vertices
 
 #: The levels of detail a car part has: bit `n + 1` of a submesh's mask is level n.
 LEVELS = 6
@@ -85,6 +86,7 @@ def car_submeshes(model) -> list[CarSubmesh]:
     if "Mesh" not in by or "IndB" not in by:
         return []
     total = read_buffer(model.raw(by["IndB"][0])).count
+    order = material_order(model)
     out = []
     for chunk in by["Mesh"]:
         raw = model.raw(chunk)
@@ -93,6 +95,7 @@ def car_submeshes(model) -> list[CarSubmesh]:
         (material,) = struct.unpack_from("<H", raw, 2)
         if material == NO_MATERIAL:
             continue
+        material = order.get(material, material)
         (bone,) = struct.unpack_from("<H", raw, MESH_BONE)
         (lods,) = struct.unpack_from("<H", raw, MESH_LOD_MASK)
         (first,) = struct.unpack_from("<I", raw, MESH_FIRST_INDEX)
@@ -212,6 +215,10 @@ KIND_WORDS = (
     ("trim", ("plastic", "blackframe", "blackhole", "undercarriage", "trim", "carbon", "grille", "black", "badge", "frame")),
 )
 
+#: Painted and powder-coated metal (a frame, a bumper, a skid plate): not shiny, and not the body's colour
+#: either, so the plain grey of `other` rather than `chrome` for the "metal" in the name.
+PLAIN_METAL = ("paintedmetal", "metalpainted", "painted_metal", "metal_painted", "metalpowder", "powdercoat")
+
 #: The colour a kind is drawn in when nothing better is known (sRGB, 0-1). Paint takes the lap's colour.
 KIND_COLOURS = {
     "paint": (0.8, 0.8, 0.8),
@@ -235,6 +242,8 @@ def material_kind(name: str, path: str = "", part: str = "") -> str:
     light is a tail light; anything but glass and paint in the cabin is interior.
     """
     kind = "other"
+    if any(w in text for text in (name.lower(), path.lower()) for w in PLAIN_METAL):
+        return "interior" if "/interior/" in part.lower() else "other"
     for text in (name.lower(), path.lower().replace("\\", "/").rsplit("/", 1)[-1], part.lower().rsplit("/", 1)[-1]):
         kind = next((k for k, words in KIND_WORDS if any(w in text for w in words)), "other")
         if kind != "other":
