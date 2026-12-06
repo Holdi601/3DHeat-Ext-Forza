@@ -134,6 +134,15 @@ terrain) keep the offsets. Each variant entry is
 `u16 0xFFFF, u16 summer material, u16 0xFFFF, u16 winter material`. The
 level-of-detail mask is a u16, one bit per level from bit 1.
 
+A material number is the `Id` of a `MatI` chunk, not its place among them. Each
+chunk-table record's second word points at the chunk's tagged fields (8-byte
+entries: a reversed four-byte tag, a u16 whose high twelve bits are the length,
+a u16 offset); a `MatI` has `Name` (its slot) and `Id` (u32). The Ids are the
+places shuffled, in about half of all models. Read by Id, every summer material
+sampled has its winter one beside it (the same slot name with `xwinterx`); read
+by place, one in fifteen does. Without usable Ids (missing, or two chunks
+claiming one) the number is taken as the place.
+
 Nothing is trusted alone. The index ranges must tile the index buffer exactly,
 each `index count` must equal 3 x `triangles`, and the stride a submesh names
 must be its buffer's. A table that fails is refused whole, because labelling

@@ -12,6 +12,11 @@
   each material), not by its place in the file; read by place, the Mustang's and E36's body panels
   came out as the black inner-panel material. Painted and powder-coated metal is drawn plain grey,
   not chrome, and the car file lists only the materials some face uses.
+- Courses read materials the same way: terrain, kerbs, barriers and every placed model name a
+  material by its `Id`, which is not its place in about half the models. Read by place, placed
+  models wore another part's texture or none (concrete walls drawn blank white, a start gantry
+  pink), a decal shader could hide a solid part or leave a decal sheet in, and a road strip could
+  be named as the kerb beside it. Courses exported before this keep the old textures until exported again.
 - A car's tyres are measured from the laps you drove it in (`--library`, FH Companion's by default):
   speed over wheel spin on straight, steady stretches where no tyre slips, the median front and rear
   apart. The wheels, and so the car's ride height, take that size; the car's `wheelSize` says

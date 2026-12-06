@@ -334,3 +334,25 @@ def build_textured_model(
     parts.append(("VerB", struct.pack("<IIHHI", len(shorts), shorts.nbytes, 8, 1, 13) + shorts.tobytes()))
     parts.append(("VerB", struct.pack("<IIHHI", len(attributes), attributes.nbytes, 8, 2, 37) + attributes.tobytes()))
     return build_container(parts)
+
+
+def with_material_ids(model: bytes, slots: list[tuple[str, int]]) -> bytes:
+    """
+    Gives each `MatI` chunk, in order, the tagged fields the game's carry: its
+    slot `Name` and the `Id` a `Mesh` record names it by. The fields go after
+    the chunks; each chunk-table record's second word points at its own.
+    """
+    from heat3d_ext_forza.forzatech import read_model
+
+    m = read_model("x.modelbin", model)
+    raw = bytearray(model)
+    mats = [i for i, c in enumerate(m.chunks) if c.tag == "MatI"]
+    for i, (name, number) in zip(mats, slots):
+        at = len(raw)
+        text = name.encode()
+        raw += b"Name"[::-1] + struct.pack("<HH", len(text) << 4, 16)
+        raw += b"Id  "[::-1] + struct.pack("<HH", 4 << 4, 8 + len(text))
+        raw += text + struct.pack("<I", number)
+        struct.pack_into("<I", raw, 20 + 24 * i + 8, at)
+    struct.pack_into("<I", raw, 12, len(raw))
+    return bytes(raw)

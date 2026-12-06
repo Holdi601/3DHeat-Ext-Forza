@@ -219,8 +219,11 @@ ATTRIBUTE_BYTES = 4
 # checks are in `read_submeshes`, and each was needed, because a misread field
 # produces plausible numbers.
 
-#: u16. Index into the model's `MatI` chunks: the material of the first (and
-#: in a standard-length record, only) entry of the variant table below.
+#: u16. The material of the first (and in a standard-length record, only) entry
+#: of the variant table below: the `Id` of a `MatI` chunk (`material_order`),
+#: not its place in the file - terrain, kerbs and placed models alike. Read as
+#: the place, a road strip came out as the kerb beside it and a winter look
+#: as another shader than its summer one.
 MESH_MATERIAL = 2
 #: u16. Which levels of detail the submesh belongs to, one bit each from bit 1.
 #: A terrain model carries all four levels over the same ground, so without this
@@ -297,9 +300,10 @@ class Submesh:
     lods: int = 0
     layout: int = -1
     buffer: int = -1
-    #: Which `MatI` chunk: the first variant's summer material.
+    #: Which `MatI` chunk (its place, the record's Id already resolved): the
+    #: first variant's summer material.
     index: int = 0xFFFF
-    #: (summer, winter) `MatI` per variant; 0xFFFF where a season has none.
+    #: (summer, winter) `MatI` place per variant; 0xFFFF where a season has none.
     variants: tuple[tuple[int, int], ...] = ()
 
     def at_lod(self, level: int) -> bool:
@@ -589,6 +593,7 @@ def read_submeshes(model: ModelFile) -> list[Submesh]:
     if "Mesh" not in by or "IndB" not in by:
         return []
     materials = material_names(model)
+    order = material_order(model)
     total = read_buffer(model.raw(by["IndB"][0])).count
 
     out: list[Submesh] = []
@@ -597,7 +602,10 @@ def read_submeshes(model: ModelFile) -> list[Submesh]:
         shift = max(0, len(raw) - MESH_STANDARD)
         if len(raw) < MESH_STRIDE + shift + 4:
             return []
-        variants = _variants(raw, shift)
+        # The record names its materials by `MatI` Id; from here on they are places.
+        variants = tuple(
+            tuple(order.get(m, m) if m != 0xFFFF else m for m in pair) for pair in _variants(raw, shift)
+        )
         material = variants[0][0]
         (lods,) = struct.unpack_from("<H", raw, MESH_LOD_MASK + shift)
         (first,) = struct.unpack_from("<I", raw, MESH_FIRST_INDEX + shift)

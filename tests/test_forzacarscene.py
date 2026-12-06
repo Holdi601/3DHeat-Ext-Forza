@@ -36,6 +36,7 @@ from heat3d_ext_forza.forzacarscene import (
 from heat3d_ext_forza.forzatech import material_order, read_model
 
 from .forza_fixtures import _layout, build_container
+from .forza_fixtures import with_material_ids as _with_ids
 
 # ------------------------------------------------------------------ fixtures
 
@@ -93,26 +94,6 @@ def _with_box(model: bytes, scale=(4.0, 4.0, 4.0)) -> bytes:
     for c in m.chunks:
         if c.tag == "Mesh":
             struct.pack_into("<8f", raw, c.offset + c.size - 32, *scale, 0.0, 0.0, 0.0, 0.0, 0.0)
-    return bytes(raw)
-
-
-def _with_ids(model: bytes, slots: list[tuple[str, int]]) -> bytes:
-    """
-    Gives each `MatI` chunk, in order, the tagged fields the game's carry: its
-    slot `Name` and the `Id` a `Mesh` record names it by. The fields go after
-    the chunks; each chunk-table record's second word points at its own.
-    """
-    m = read_model("x.modelbin", model)
-    raw = bytearray(model)
-    mats = [i for i, c in enumerate(m.chunks) if c.tag == "MatI"]
-    for i, (name, number) in zip(mats, slots):
-        at = len(raw)
-        text = name.encode()
-        raw += b"Name"[::-1] + struct.pack("<HH", len(text) << 4, 16)
-        raw += b"Id  "[::-1] + struct.pack("<HH", 4 << 4, 8 + len(text))
-        raw += text + struct.pack("<I", number)
-        struct.pack_into("<I", raw, 20 + 24 * i + 8, at)
-    struct.pack_into("<I", raw, 12, len(raw))
     return bytes(raw)
 
 

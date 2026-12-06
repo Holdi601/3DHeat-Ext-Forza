@@ -19,7 +19,7 @@ from heat3d_ext_forza.forzatech import (
     read_model,
 )
 
-from .forza_fixtures import build_modelbin
+from .forza_fixtures import build_modelbin, build_textured_model, with_material_ids
 
 
 def grid(n: int = 5, *, size: float = 400.0, origin=(-4096.0, 150.0, 6656.0)):
@@ -208,6 +208,34 @@ class TestSubmeshes:
         data, _n, _uv = two_level_prop(variants=[(0, 6)])
         geometry = read_geometry(read_model("prop.modelbin", data), lod=None)
         assert geometry.variants[0] == ((0, 6),)
+
+    def test_a_record_names_its_materials_by_their_id_not_their_place(self):
+        """
+        As the game's props and terrain store it: the `MatI` chunks run kerb,
+        kerb (winter), road, road (winter), numbered 2, 3, 0, 1 - and a record
+        naming 0 and 1 means the road. Read as places, the road came out as the
+        kerb, and its winter look as another material than its summer one.
+        """
+        def matl(name):
+            return b"\x00" * 7 + f"Game:\\Media\\Materials\\{name}.materialbin".encode() + b"\x00"
+
+        names = ["kerb", "kerbxwinterx", "road", "roadxwinterx"]
+        square = np.array([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]], dtype=np.float64)
+        plain = build_textured_model(
+            positions=square, faces=np.array([[0, 1, 2], [0, 2, 3]]),
+            normals=np.tile([0.0, 0.0, 1.0], (4, 1)), uvs=square[:, :2],
+            submeshes=[([(0, 1)], 0x2, 0, 1), ([(2, 0xFFFF)], 0x2, 1, 1)],
+            materials=[matl(n) for n in names],
+        )
+        numbered = with_material_ids(plain, [(n, i) for n, i in zip(names, (2, 3, 0, 1))])
+        geometry = read_geometry(read_model("prop.modelbin", numbered), lod=None)
+        assert geometry.materials == ("road", "kerb")
+        assert geometry.material_index.tolist() == [2, 0]
+        assert geometry.variants == (((2, 3),), ((0, 0xFFFF),))
+        # Without the ids the number is the place, as before.
+        bare = read_geometry(read_model("prop.modelbin", plain), lod=None)
+        assert bare.materials == ("kerb", "road")
+        assert bare.variants == (((0, 1),), ((2, 0xFFFF),))
 
 
 class TestNormalsAndUvs:
