@@ -84,7 +84,7 @@ class TestDecoding:
             read_texture(data)
 
     def test_an_unidentified_format_is_refused_rather_than_guessed(self):
-        data = build_texture(bytes(16), width=4, height=4, format_code=6)
+        data = build_texture(bytes(16), width=4, height=4, format_code=19)
         with pytest.raises(UnsupportedForza, match="not been identified"):
             read_texture(data)
 

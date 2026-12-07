@@ -49,6 +49,14 @@ HEADER_MAGIC = b"HCXT"
 FORMATS: dict[int, tuple[int, float, str]] = {
     # code: (DXGI format, bytes per pixel, name)
     0: (71, 0.5, "BC1"),
+    # The car textures (`.swatchbin`, the same container) brought five more, each decoded every way its bit
+    # rate allows and kept where one way gives a picture: 3 and 4 are one channel (a livery mask, a gloss
+    # map), 5 and 6 two (normal maps, raised lettering), 7 is half-float colour (a headlight's beam).
+    3: (80, 0.5, "BC4"),
+    4: (80, 0.5, "BC4"),
+    5: (83, 1.0, "BC5"),
+    6: (83, 1.0, "BC5"),
+    7: (95, 1.0, "BC6H"),
     9: (98, 1.0, "BC7"),
     13: (28, 4.0, "RGBA8"),
 }
@@ -99,13 +107,24 @@ def _dds(width: int, height: int, dxgi: int, payload: bytes) -> bytes:
     return head + payload
 
 
-def read_texture(data: bytes):
-    """
-    The top mip of a `.pb`, as an (height, width, 4) uint8 array.
+def _level_bytes(width: int, height: int, dxgi: int, per_pixel: float) -> int:
+    if dxgi == 28:
+        return width * height * 4
+    # Block formats store whole 4x4 blocks, however small the image.
+    return int(-(-width // 4) * 4 * -(-height // 4) * 4 * per_pixel)
 
-    Only the largest level is decoded. A file holds either one level or a tail
-    of small ones; the caller who wants detail asks for the file holding the
-    level it wants, which is how the game streams them too.
+
+def read_texture(data: bytes, *, largest: int | None = None):
+    """
+    A `.pb` or `.swatchbin`, as an (height, width, 4) uint8 array.
+
+    Without `largest`, the top mip. A track's `.pb` holds either one level or a
+    tail of small ones; the caller who wants detail asks for the file holding
+    the level it wants, which is how the game streams them too. A car's
+    `.swatchbin` holds its whole chain, largest first, each level straight after
+    the last: with `largest`, the first level no wider or taller than that is
+    decoded (or the smallest the file has), so a 4096-pixel livery is not
+    decoded whole to be shrunk to 1024.
     """
     import numpy as np
     from PIL import Image
@@ -119,20 +138,28 @@ def read_texture(data: bytes):
     dxgi, per_pixel, _name = known
     model = read_model("texture.pb", data)
     pixels = model.raw(model.chunks[0])
-    if dxgi == 28:
-        need = info.width * info.height * 4
-    else:
-        # Block formats store whole 4x4 blocks, however small the image.
-        need = int(-(-info.width // 4) * 4 * -(-info.height // 4) * 4 * per_pixel)
-    if len(pixels) < need:
+    width, height, at = info.width, info.height, 0
+    if largest is not None:
+        for _ in range(max(0, info.mips - 1)):
+            if max(width, height) <= largest:
+                break
+            step = _level_bytes(width, height, dxgi, per_pixel)
+            smaller = (max(1, width // 2), max(1, height // 2))
+            if at + step + _level_bytes(*smaller, dxgi, per_pixel) > len(pixels):
+                break
+            at += step
+            width, height = smaller
+    need = _level_bytes(width, height, dxgi, per_pixel)
+    if len(pixels) < at + need:
         raise UnsupportedForza(
-            f"a {info.width}x{info.height} texture needs {need} bytes and has "
-            f"{len(pixels)}"
+            f"a {width}x{height} texture needs {need} bytes and has "
+            f"{len(pixels) - at}"
         )
+    level = pixels[at : at + need]
     if dxgi == 28:
-        flat = np.frombuffer(pixels[:need], dtype=np.uint8)
-        return flat.reshape(info.height, info.width, 4).copy()
-    image = Image.open(io.BytesIO(_dds(info.width, info.height, dxgi, pixels[:need])))
+        flat = np.frombuffer(level, dtype=np.uint8)
+        return flat.reshape(height, width, 4).copy()
+    image = Image.open(io.BytesIO(_dds(width, height, dxgi, level)))
     return np.asarray(image.convert("RGBA"))
 
 

@@ -325,13 +325,13 @@ def test_a_part_too_big_for_16_bit_indices_is_split_with_its_triangles_whole():
     mats = (np.arange(len(quads)) % 3).astype(np.int32)
     out = split_pieces([Piece(pos, None, quads, mats)])
     assert len(out) >= 2
-    assert all(len(p) <= PIECE_VERTICES for p, _, _, _ in out)
-    assert sum(len(f) for _, _, f, _ in out) == len(quads)
+    assert all(len(p) <= PIECE_VERTICES for p, *_ in out)
+    assert sum(len(f) for _, _, f, *_ in out) == len(quads)
     # Every triangle keeps its corners: the same points as before, in some piece.
     before = {tuple(sorted(map(tuple, np.round(pos[t], 4)))) for t in quads}
-    after = {tuple(sorted(map(tuple, np.round(p[t], 4)))) for p, _, f, _ in out for t in f}
+    after = {tuple(sorted(map(tuple, np.round(p[t], 4)))) for p, _, f, *_ in out for t in f}
     assert before == after
-    for _, _, f, m in out:
+    for _, _, f, m, _ in out:
         assert (np.diff(m) >= 0).all()
 
 
@@ -340,7 +340,8 @@ def test_small_pieces_share_one_file_piece():
     b = box((2, 0, 0), (3, 1, 1))
     out = split_pieces([Piece(a[0], None, a[1], np.ones(12, np.int32)), Piece(b[0], None, b[1], np.zeros(12, np.int32))])
     assert len(out) == 1
-    pos, nor, faces, mats = out[0]
+    pos, nor, faces, mats, uvs = out[0]
+    assert uvs is None
     assert len(pos) == 16 and faces.max() == 15 and mats.tolist() == [0] * 12 + [1] * 12
     assert np.allclose(np.linalg.norm(nor, axis=1), 1)
 
@@ -354,7 +355,7 @@ def test_the_version_2_file_round_trips(tmp_path: Path):
             for piece in pieces:
                 piece.materials += 1
     out = tmp_path / "cars.h3dcars"
-    size = write_pack(iter([car, car]), out, source="test")
+    size = write_pack(iter([car, car]), out, source="test", version=2)
     raw = out.read_bytes()
     assert size == len(raw) and raw[:8] == MAGIC_V2
     (length,) = struct.unpack_from("<I", raw, 8)

@@ -75,6 +75,8 @@ class CarSubmesh:
     #: modelled about two bones - a left and a right door - has one box for each.
     scale: tuple = (1.0, 1.0, 1.0)
     bias: tuple = (0.0, 0.0, 0.0)
+    #: UV channel 0's box: offset and scale in u, offset and scale in v (`forzacarlook`).
+    uv: tuple = (0.0, 1.0, 0.0, 1.0)
 
     def at_lod(self, level: int) -> bool:
         return bool(self.lods & (1 << (level + 1)))
@@ -101,7 +103,8 @@ def car_submeshes(model) -> list[CarSubmesh]:
         (first,) = struct.unpack_from("<I", raw, MESH_FIRST_INDEX)
         (triangles,) = struct.unpack_from("<I", raw, MESH_TRIANGLES)
         box = struct.unpack_from("<8f", raw, len(raw) - 32)
-        out.append(CarSubmesh(material, bone, lods, first, triangles, tuple(box[:3]), tuple(box[4:7])))
+        uv = struct.unpack_from("<4f", raw, len(raw) - 112) if len(raw) >= MESH_TRIANGLES + 4 + 112 else (0.0, 1.0, 0.0, 1.0)
+        out.append(CarSubmesh(material, bone, lods, first, triangles, tuple(box[:3]), tuple(box[4:7]), tuple(uv)))
     spans = sorted((s.first, s.first + 3 * s.triangles) for s in out)
     at = 0
     for start, end in spans:
@@ -268,6 +271,7 @@ class Piece:
     faces: "object"  # (m, 3) int
     materials: "object"  # (m,) int: index into the car's material list
     source: str = ""
+    uvs: "object | None" = None  # (n, 2) float32, glTF v (0 = top of the picture)
 
 
 @dataclass
@@ -290,6 +294,10 @@ class CarScene:
     wheels: list = field(default_factory=list)
     #: The models the stock car names that were not read, with why.
     skipped: dict = field(default_factory=dict)
+    #: The pictures the materials name (`forzacarlook.Encoded`), when read with a look.
+    images: list = field(default_factory=list)
+    #: The paint the car comes in, by its material's name ("" when not known).
+    paint: str = ""
 
 
 #: The viewer's wheel order and the bone suffix each has.
@@ -302,13 +310,29 @@ SIDEWALL = 0.32
 DISC_CLEARANCE = 0.05
 
 
-def _material_index(scene: CarScene, name: str, path: str, part: str, kind: str | None = None) -> int:
+def _material_index(scene: CarScene, name: str, path: str, part: str, kind: str | None = None, look=None) -> int:
     kind = kind or material_kind(name, path, part)
-    key = f"{name}|{kind}"
+    key = f"{name}|{kind}" if look is None else (name, kind, look.key)
     for i, m in enumerate(scene.materials):
         if m["_key"] == key:
             return i
-    scene.materials.append({"_key": key, "name": name or kind, "kind": kind, "colour": list(KIND_COLOURS[kind])})
+    material = {"_key": key, "name": name or kind, "kind": kind, "colour": list(KIND_COLOURS[kind])}
+    if look is not None:
+        if look.kind:
+            material["kind"] = look.kind
+        if look.colour is not None:
+            material["colour"] = [round(float(c), 4) for c in look.colour]
+        if look.alpha is not None:
+            material["alpha"] = round(float(look.alpha), 3)
+        if look.alpha_mode != "OPAQUE":
+            material["alphaMode"] = look.alpha_mode
+        if look.cutoff is not None:
+            material["alphaCutoff"] = look.cutoff
+        for k, v in (("roughness", look.roughness), ("metallic", look.metallic)):
+            if v is not None:
+                material[k] = round(float(min(max(v, 0.0), 1.0)), 3)
+        material["_look"] = look
+    scene.materials.append(material)
     return len(scene.materials) - 1
 
 
@@ -326,11 +350,13 @@ def _rigid(matrix) -> bool:
     return bool(np.allclose(r @ r.T, np.eye(3), atol=0.02))
 
 
-def read_scene(archive, *, wheel_radius=None, box=None, tyres=None) -> CarScene | None:
+def read_scene(archive, *, wheel_radius=None, box=None, tyres=None, look=None) -> CarScene | None:
     """
     The stock car of an archive, every level, or None for an archive with no car
     scene. `wheel_radius(hub)` gives a wheel's outer radius where it is known
     (the files carry no tyre size: see `_wheel`); `box` is the car's (low, high) corners, for `_drop_strays`.
+    With `look` (a `forzacarlook.CarLook`), each material gets the game's colour,
+    cut-out and shine, the pieces their UVs, and the scene the pictures they name.
     """
     import numpy as np
     from pathlib import Path
@@ -347,6 +373,12 @@ def read_scene(archive, *, wheel_radius=None, box=None, tyres=None) -> CarScene 
         bones, bone_world = skeleton(read_model("skeleton.modelbin", z.read(names[skel_name]))) if skel_name else ([], [])
         bone_at = {b: i for i, b in enumerate(bones)}
         scene = CarScene(key=archive.stem)
+        files = None
+        if look is not None:
+            from .forzacarlook import car_files
+
+            files = car_files(z, archive.stem, look)
+            scene.paint = files.paint_name
         scene.body = [[] for _ in range(LEVELS)]
         wheel_model: list = [[] for _ in range(LEVELS)]  # (piece in the model's frame, x reach)
         wheel_places: dict[str, "np.ndarray"] = {}
@@ -379,14 +411,19 @@ def read_scene(archive, *, wheel_radius=None, box=None, tyres=None) -> CarScene 
                 continue
             mnames = material_names(model)
             mpaths = material_paths(model)
+            mchunks = [c for c in model.chunks if c.tag == "MatI"]
             part = path.rsplit("/", 1)[-1]
             mat_of = {}
             for s in subs:
                 if s.material not in mat_of:
                     nm = mnames[s.material] if s.material < len(mnames) else ""
                     mp = mpaths[s.material] if s.material < len(mpaths) else ""
-                    mat_of[s.material] = _material_index(scene, nm.rsplit("/", 1)[-1], mp, path)
+                    seen = None
+                    if look is not None and s.material < len(mchunks):
+                        seen = look.look(model.raw(mchunks[s.material]), files, material_kind(nm.rsplit("/", 1)[-1], mp, path))
+                    mat_of[s.material] = _material_index(scene, nm.rsplit("/", 1)[-1], mp, path, look=seen)
             kinds = {m: scene.materials[i]["kind"] for m, i in mat_of.items()}
+            uvs = _model_uvs(verts, subs, faces_all) if look is not None else None
 
             if "/wheels/" in path:
                 # One wheel model, placed four times: kept in its own frame and sized in `_wheel`.
@@ -405,7 +442,7 @@ def read_scene(archive, *, wheel_radius=None, box=None, tyres=None) -> CarScene 
                         material = mat_of[s.material]
                         if kinds[s.material] == "blur":
                             material = _material_index(scene, scene.materials[material]["name"], "", path, kind="rim")
-                        piece = _piece(verts, [(f, material)], np.eye(4))
+                        piece = _piece(verts, [(f, material)], np.eye(4), uvs)
                         piece.source = part
                         wheel_model[level].append(piece)
                 continue
@@ -432,7 +469,7 @@ def read_scene(archive, *, wheel_radius=None, box=None, tyres=None) -> CarScene 
                         bone = bone_world[b] if 0 < b < len(bone_world) else np.eye(4)
                         if b > 1 and (not _rigid(bone) or ANIMATED.search(bones[b] if b < len(bones) else "")):
                             continue  # a gauge needle, a pedal, a pushrod: posed by an animation the files do not hold
-                        piece = _piece(verts, items, bone @ matrix_of_place)
+                        piece = _piece(verts, items, bone @ matrix_of_place, uvs)
                         piece.source = f"{part}@{bones[b] if b < len(bones) else b}"
                         if b <= 1 and moving and _at_origin(piece):
                             # Modelled about a moving part's bone but marked as the car's: it is that bone's (the
@@ -440,7 +477,7 @@ def read_scene(archive, *, wheel_radius=None, box=None, tyres=None) -> CarScene 
                             owner = _owner(part, sorted(set(moving)), bones)
                             if owner is None or not _rigid(bone_world[owner]):
                                 continue
-                            piece = _piece(verts, items, bone_world[owner] @ matrix_of_place)
+                            piece = _piece(verts, items, bone_world[owner] @ matrix_of_place, uvs)
                             piece.source = f"{part}@{bones[owner]}"
                         if "/rotors/" in path and slot is not None:
                             discs[slot][level].append(piece)
@@ -459,12 +496,85 @@ def read_scene(archive, *, wheel_radius=None, box=None, tyres=None) -> CarScene 
         disc_r = float(np.mean([a[0] for a in axle])) if axle else 0.0
         offset = float(np.mean([a[1] for a in axle])) if axle else 0.0
         measured = tyres.of(slot[1] == "f") if tyres is not None else None
-        scene.wheels.append(_wheel(scene, wheel_model, wheel_places[slot], discs[slot], radius_of, disc_r, offset, measured))
-    for m in scene.materials:
-        m.pop("_key", None)
+        scene.wheels.append(_wheel(scene, wheel_model, wheel_places[slot], discs[slot], radius_of, disc_r, offset, measured,
+                                   textured=look is not None))
     if not any(scene.body):
         return None
+    if look is not None:
+        with zipfile.ZipFile(archive) as z:
+            from .forzacarlook import car_files
+
+            _pictures(scene, look, car_files(z, archive.stem, look))
+    for m in scene.materials:
+        m.pop("_key", None)
+        m.pop("_look", None)
     return scene
+
+
+def _model_uvs(verts, subs: list[CarSubmesh], faces_all):
+    """
+    Every vertex's channel-0 UV in its submesh's box, or None when the model has
+    none. A vertex no submesh uses stays at 0, 0.
+    """
+    import numpy as np
+
+    raw = verts.uvs.get(0) if getattr(verts, "uvs", None) else None
+    if raw is None:
+        return None
+    out = np.zeros((len(raw), 2), dtype=np.float32)
+    clean = np.nan_to_num(raw)
+    for s in subs:
+        used = np.unique(faces_all[s.first // 3 : s.first // 3 + s.triangles])
+        used = used[used < len(out)]
+        ou, su, ov, sv = s.uv
+        out[used, 0] = clean[used, 0] * su + ou
+        out[used, 1] = clean[used, 1] * sv + ov
+    return out
+
+
+def _pictures(scene: CarScene, look, files) -> None:
+    """
+    The pictures of the materials some face uses, encoded once each; a picture
+    whose triangles reach outside it (a grain that repeats across the part) is
+    left out and its material drawn in its colour.
+    """
+    import numpy as np
+
+    used = {}
+    for level in scene.body + [w.pieces[k] for w in scene.wheels if w is not None for k in range(LEVELS)]:
+        for p in level:
+            if p.uvs is None:
+                continue
+            for m in np.unique(p.materials):
+                faces = p.faces[p.materials == m]
+                uv = p.uvs[faces.reshape(-1)]
+                lo, hi = uv.min(axis=0), uv.max(axis=0)
+                if m in used:
+                    lo, hi = np.minimum(lo, used[m][0]), np.maximum(hi, used[m][1])
+                used[int(m)] = (lo, hi)
+    made: dict = {}
+    for i, material in enumerate(scene.materials):
+        seen = material.get("_look")
+        if seen is None or i not in used:
+            continue
+        lo, hi = used[i]
+        inside = bool((lo >= -0.05).all() and (hi <= 1.05).all())
+        for field_name, picture in (("texture", seen.base), ("normalTexture", seen.normal), ("mrTexture", seen.mr)):
+            if picture is None or (picture.role != "tyre" and not inside):
+                continue
+            if field_name != "texture" and "texture" not in material:
+                continue
+            if picture not in made:
+                encoded = look.encode(picture, files)
+                made[picture] = None if encoded is None else len(scene.images)
+                if encoded is not None:
+                    scene.images.append(encoded)
+            if made[picture] is not None:
+                material[field_name] = made[picture]
+        if "texture" not in material and material.get("alphaMode") == "MASK":
+            # The cut-out was in the picture: without it the material is drawn whole.
+            material.pop("alphaMode", None)
+            material.pop("alphaCutoff", None)
 
 
 def _own_boxes(model, verts, subs: list[CarSubmesh], by) -> None:
@@ -559,7 +669,7 @@ def _disc(place, pieces: list) -> tuple[float, float]:
 
 
 def _wheel(scene: CarScene, model: list, place, discs: list, radius_of, disc_r: float, offset: float,
-           measured: float | None = None) -> Wheel:
+           measured: float | None = None, textured: bool = False) -> Wheel:
     """
     One wheel: the game's rim, sized, and a tyre round it.
 
@@ -596,7 +706,7 @@ def _wheel(scene: CarScene, model: list, place, discs: list, radius_of, disc_r: 
     rim_width = tyre_width / 1.12
     hub = face + inward * rim_width / 2
     k = rim_r / WHEEL_MODEL_RADIUS
-    tyre = _material_index(scene, "tyre", "", "tyre")
+    tyre = _material_index(scene, "tyre", "", "tyre", look=_tyre_look() if textured else None)
     pieces = []
     for level in range(LEVELS):
         out = []
@@ -612,17 +722,29 @@ def _wheel(scene: CarScene, model: list, place, discs: list, radius_of, disc_r: 
                 normals[:, 1:] /= k
                 normals /= np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-9)
                 normals = normals @ place[:3, :3]
-            out.append(Piece(_place(q, place)[:, :3], normals, p.faces, p.materials, p.source))
+            out.append(Piece(_place(q, place)[:, :3], normals, p.faces, p.materials, p.source, p.uvs))
         if model[level] or level == 0:
             steps = (48, 40, 32, 24, 16, 12)[level]
-            out.append(_tyre(hub, inward, outer, rim_r, tyre_width, steps, tyre))
+            out.append(_tyre(hub, inward, outer, rim_r, tyre_width, steps, tyre, uvs=textured))
         out += discs[level]
         pieces.append(out)
     return Wheel(hub=[float(v) for v in hub], radius=float(outer), width=tyre_width, pieces=pieces)
 
 
-def _tyre(hub, inward, outer: float, inner: float, width: float, steps: int, material: int) -> Piece:
-    """A tyre: a band round the axle, its shoulders rounded, open at the rim."""
+def _tyre_look():
+    from .forzacarlook import Look, Picture
+
+    return Look(colour=KIND_COLOURS["tyre"], roughness=0.9, metallic=0.0, base=Picture("tyre", largest=1024))
+
+
+def _tyre(hub, inward, outer: float, inner: float, width: float, steps: int, material: int, *, uvs: bool = False) -> Piece:
+    """
+    A tyre: a band round the axle, its shoulders rounded, open at the rim.
+    With `uvs`, laid onto `CarLook.tyre_atlas`: tread and shoulders over the
+    top half, each sidewall over the bottom half (outer edge up), once round.
+    """
+    if uvs:
+        return _tyre_mapped(hub, inward, outer, inner, width, steps, material)
     import numpy as np
 
     # The cross-section from the outer bead round the tread to the inner bead: (along the axle, from it).
@@ -661,7 +783,7 @@ def _wheel_slot(bone: str) -> str | None:
     return None
 
 
-def _piece(verts, items, matrix) -> Piece:
+def _piece(verts, items, matrix, uvs=None) -> Piece:
     import numpy as np
 
     faces = np.concatenate([f for f, _ in items])
@@ -677,4 +799,43 @@ def _piece(verts, items, matrix) -> Piece:
     faces = inverse.reshape(-1, 3)
     if np.linalg.det(matrix[:3, :3]) < 0:
         faces = faces[:, ::-1]
-    return Piece(pos, normals, faces, mats)
+    return Piece(pos, normals, faces, mats, uvs=None if uvs is None else uvs[used])
+
+
+def _tyre_mapped(hub, inward, outer: float, inner: float, width: float, steps: int, material: int) -> Piece:
+    """`_tyre` with UVs: the same profile, its sidewalls and its tread as bands of their own, a seam column doubled."""
+    import numpy as np
+
+    shoulder = min(0.35 * (outer - inner), 0.3 * width)
+    half = width / 2
+    arc_a = [(-half + shoulder + shoulder * np.cos(a), outer - shoulder + shoulder * np.sin(a)) for a in np.linspace(np.pi, np.pi / 2, 5)]
+    arc_b = [(half - shoulder + shoulder * np.cos(a), outer - shoulder + shoulder * np.sin(a)) for a in np.linspace(np.pi / 2, 0, 5)]
+    tread = np.array(arc_a + arc_b)
+    length = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(tread, axis=0), axis=1))]
+    bands = [
+        (np.array([(-half * 0.92, inner), arc_a[0]]), np.array([0.98, 0.52])),  # outer sidewall: bead low, rim of the tread high
+        (tread, 0.03 + 0.44 * length / max(length[-1], 1e-9)),
+        (np.array([arc_b[-1], (half * 0.92, inner)]), np.array([0.52, 0.98])),
+    ]
+    axis = np.asarray(inward, dtype=np.float64)
+    up = np.array([0.0, 1.0, 0.0])
+    fwd = np.cross(axis, up)
+    fwd /= np.linalg.norm(fwd) or 1.0
+    angles = np.linspace(0, 2 * np.pi, steps + 1)
+    ring = np.cos(angles)[:, None] * up + np.sin(angles)[:, None] * fwd
+    positions, uvs, faces = [], [], []
+    base = 0
+    for prof, v in bands:
+        n = len(prof)
+        pts = hub + prof[None, :, 0, None] * axis + prof[None, :, 1, None] * ring[:, None, :]
+        positions.append(pts.reshape(-1, 3))
+        u = np.repeat(angles / (2 * np.pi), n)
+        uvs.append(np.c_[u, np.tile(v, steps + 1)])
+        for i in range(steps):
+            for k in range(n - 1):
+                a, b = base + i * n + k, base + (i + 1) * n + k
+                faces += [(a, b, b + 1), (a, b + 1, a + 1)]
+        base += (steps + 1) * n
+    faces = np.array(faces, dtype=np.int64)
+    return Piece(np.concatenate(positions), None, faces, np.full(len(faces), material, dtype=np.int32), "tyre",
+                 np.concatenate(uvs).astype(np.float32))

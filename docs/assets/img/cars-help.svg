@@ -1,15 +1,21 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="687" height="194" viewBox="0 0 687 194" role="img" aria-label="cars --help">
-<rect width="687" height="194" rx="8" fill="#1e1f24"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="687" height="302" viewBox="0 0 687 302" role="img" aria-label="cars --help">
+<rect width="687" height="302" rx="8" fill="#1e1f24"/>
 <rect width="687" height="26" rx="8" fill="#2c2e35"/><rect y="18" width="687" height="8" fill="#2c2e35"/>
 <circle cx="16" cy="13" r="5" fill="#ff5f57"/><circle cx="32" cy="13" r="5" fill="#febc2e"/><circle cx="48" cy="13" r="5" fill="#28c840"/>
 <text x="343.5" y="17" fill="#9aa0aa" font-family="Segoe UI,Helvetica,Arial,sans-serif" font-size="12" text-anchor="middle">cars --help</text>
 <g font-family="Consolas,Menlo,DejaVu Sans Mono,monospace" font-size="13" xml:space="preserve" style="white-space:pre">
 <text x="16" y="46" fill="#7ee787" xml:space="preserve" style="white-space:pre">$&#160;heat3d-forza-maps&#160;cars&#160;--help</text>
-<text x="16" y="64" fill="#d6d9df" xml:space="preserve" style="white-space:pre">usage:&#160;heat3d-forza-maps&#160;cars&#160;[-h]&#160;[-o&#160;OUT]&#160;[--game&#160;GAME]</text>
-<text x="16" y="82" fill="#d6d9df" xml:space="preserve" style="white-space:pre"></text>
-<text x="16" y="100" fill="#d6d9df" xml:space="preserve" style="white-space:pre">options:</text>
-<text x="16" y="118" fill="#d6d9df" xml:space="preserve" style="white-space:pre">&#160;&#160;-h,&#160;--help&#160;&#160;&#160;&#160;&#160;show&#160;this&#160;help&#160;message&#160;and&#160;exit</text>
-<text x="16" y="136" fill="#d6d9df" xml:space="preserve" style="white-space:pre">&#160;&#160;-o,&#160;--out&#160;OUT&#160;&#160;the&#160;file&#160;to&#160;write&#160;(default&#160;$HEAT3D_LEVELS/forza/forza.h3dcars,&#160;else</text>
-<text x="16" y="154" fill="#d6d9df" xml:space="preserve" style="white-space:pre">&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;./forza.h3dcars)</text>
-<text x="16" y="172" fill="#d6d9df" xml:space="preserve" style="white-space:pre">&#160;&#160;--game&#160;GAME&#160;&#160;&#160;&#160;the&#160;game's&#160;folder,&#160;if&#160;not&#160;the&#160;installed&#160;one&#160;found</text>
+<text x="16" y="64" fill="#d6d9df" xml:space="preserve" style="white-space:pre">usage:&#160;heat3d-forza-maps&#160;cars&#160;[-h]&#160;[-o&#160;OUT]&#160;[--game&#160;GAME]&#160;[--library&#160;LIBRARY]</text>
+<text x="16" y="82" fill="#d6d9df" xml:space="preserve" style="white-space:pre">&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;[--format&#160;{2,3}]</text>
+<text x="16" y="100" fill="#d6d9df" xml:space="preserve" style="white-space:pre"></text>
+<text x="16" y="118" fill="#d6d9df" xml:space="preserve" style="white-space:pre">options:</text>
+<text x="16" y="136" fill="#d6d9df" xml:space="preserve" style="white-space:pre">&#160;&#160;-h,&#160;--help&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;show&#160;this&#160;help&#160;message&#160;and&#160;exit</text>
+<text x="16" y="154" fill="#d6d9df" xml:space="preserve" style="white-space:pre">&#160;&#160;-o,&#160;--out&#160;OUT&#160;&#160;&#160;&#160;&#160;&#160;the&#160;file&#160;to&#160;write&#160;(default&#160;$HEAT3D_LEVELS/forza/forza.h3dcars,</text>
+<text x="16" y="172" fill="#d6d9df" xml:space="preserve" style="white-space:pre">&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;else&#160;./forza.h3dcars)</text>
+<text x="16" y="190" fill="#d6d9df" xml:space="preserve" style="white-space:pre">&#160;&#160;--game&#160;GAME&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;the&#160;game's&#160;folder,&#160;if&#160;not&#160;the&#160;installed&#160;one&#160;found</text>
+<text x="16" y="208" fill="#d6d9df" xml:space="preserve" style="white-space:pre">&#160;&#160;--library&#160;LIBRARY&#160;&#160;the&#160;lap&#160;library&#160;the&#160;tyres&#160;are&#160;measured&#160;from&#160;(default:&#160;FH</text>
+<text x="16" y="226" fill="#d6d9df" xml:space="preserve" style="white-space:pre">&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;Companion's,&#160;under&#160;%LOCALAPPDATA%)</text>
+<text x="16" y="244" fill="#d6d9df" xml:space="preserve" style="white-space:pre">&#160;&#160;--format&#160;{2,3}&#160;&#160;&#160;&#160;&#160;3&#160;(default):&#160;with&#160;the&#160;game's&#160;paint,&#160;liveries,&#160;badges,&#160;tyres&#160;and</text>
+<text x="16" y="262" fill="#d6d9df" xml:space="preserve" style="white-space:pre">&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;glass&#160;as&#160;pictures&#160;and&#160;materials;&#160;2:&#160;shapes&#160;and&#160;plain&#160;colours</text>
+<text x="16" y="280" fill="#d6d9df" xml:space="preserve" style="white-space:pre">&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;only,&#160;for&#160;an&#160;older&#160;viewer</text>
 </g></svg>

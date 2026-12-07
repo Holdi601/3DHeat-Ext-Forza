@@ -559,7 +559,7 @@ def _cars(args) -> int:
         nonlocal written, measured
         for n, archive in enumerate(archives, 1):
             try:
-                car = read_car_v2(archive, laps)
+                car = read_car_v2(archive, laps, textures=args.format >= 3)
             except Exception as error:
                 failed.append(f"{archive.name}: {error}")
                 continue
@@ -574,9 +574,15 @@ def _cars(args) -> int:
 
     out = args.out or levelshome.default("forza.h3dcars", "forza")
     out.parent.mkdir(parents=True, exist_ok=True)
-    size = write_pack(cars(), out, source=game.name)
+    size = write_pack(cars(), out, source=game.name, version=args.format)
     print(f"{out}: {written} cars ({measured} with tyres measured from laps), {size / 1e6:.1f} MB, "
           f"{time.monotonic() - started:.0f} s")
+    if args.format >= 3:
+        from .forzacarlook import _LOOKS
+
+        unread = [line for look in _LOOKS.values() for line in look.failed]
+        if unread:
+            print(f"{len(unread)} textures not read (their materials keep their colour): {'; '.join(unread[:5])}")
     if without:
         print(f"no car scene in {len(without)}: {', '.join(without)}")
     for line in failed:
@@ -1125,6 +1131,11 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--library", default=None,
         help="the lap library the tyres are measured from (default: FH Companion's, under %%LOCALAPPDATA%%)",
+    )
+    p.add_argument(
+        "--format", type=int, choices=(2, 3), default=3,
+        help="3 (default): with the game's paint, liveries, badges, tyres and glass as pictures and materials; "
+             "2: shapes and plain colours only, for an older viewer",
     )
 
     p = sub.add_parser("catalog", help="the car catalogue: numbers, names, classes, index, drivetrain")

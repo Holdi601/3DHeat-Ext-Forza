@@ -36,6 +36,17 @@ vertices: int16 millimetre positions, int8 normals, uint16 triangles sorted by
 material, `groups` saying which material each run of triangles has. Offsets in
 a piece count from the start of the unpacked member.
 
+The file (version 3)
+--------------------
+`H3DCARS3`, laid out as version 2, with the look of each car as the game draws
+it (`forzacarlook.py`): materials add `texture`, `normalTexture`, `mrTexture`
+(indices into the car's `images`), `alphaMode`, `alphaCutoff`, `doubleSided`,
+`roughness` and `metallic`; pieces add `uvAt` (two float32 a vertex, 4-aligned,
+-1 when none of the piece's materials has a picture) and `uv2At` (-1); cars add
+`paint` and `images` (`at`, `bytes`, `mime`, `width`, `height`). The pictures
+follow the last car's member, each stored once however many cars name it, and
+`at` counts from the start of the file.
+
 The result holds the game's own shapes. It is for the machine it was made on: it
 is not something to pass around, and nothing in this package ships one.
 """
@@ -54,7 +65,8 @@ from .forzatech import UnsupportedForza, read_geometry, read_model
 
 MAGIC = b"H3DCARS1"
 MAGIC_V2 = b"H3DCARS2"
-FORMAT_VERSION = 2
+MAGIC_V3 = b"H3DCARS3"
+FORMAT_VERSION = 3
 #: The most vertices one piece holds: its triangles index them with 16 bits.
 PIECE_VERTICES = 65_000
 
@@ -272,7 +284,7 @@ def read_pack(path: str | Path) -> tuple[dict, bytes]:
     `car_data` unpacks one car of it.
     """
     raw = Path(path).read_bytes()
-    if raw[:8] == MAGIC_V2:
+    if raw[:8] in (MAGIC_V2, MAGIC_V3):
         (length,) = struct.unpack_from("<I", raw, 8)
         return json.loads(raw[12 : 12 + length]), raw
     raw = gzip.decompress(raw)
@@ -312,18 +324,24 @@ class CarV2:
     lods: list[list[tuple]]
     #: Where the wheels' size comes from: "telemetry" (measured from laps) or "estimate".
     wheel_size: str = "estimate"
+    #: The pictures its materials name (`forzacarlook.Encoded`), version 3.
+    images: list = field(default_factory=list)
+    #: The paint it comes in, by its material's name ("" when not known).
+    paint: str = ""
 
     @property
     def ground(self) -> float:
         return sum(w[1] - w[3] for w in self.wheels) / len(self.wheels)
 
 
-def read_car_v2(archive: str | Path, laps: dict[int, list[Path]] | None = None) -> CarV2 | None:
+def read_car_v2(archive: str | Path, laps: dict[int, list[Path]] | None = None, *, textures: bool = False) -> CarV2 | None:
     """
     A car archive's stock car, every level, or None for an archive with no car
     scene or stand-in (traffic props). Its numbers and wheels as `read_car`;
     the tyres measured from `laps` (car number -> lap files, `lap_files`)
     where the car was driven, each axle without enough samples estimated.
+    With `textures`, its materials as the game draws them, its UVs and its
+    pictures (`forzacarlook`), for the version 3 file.
     """
     import numpy as np
 
@@ -337,7 +355,12 @@ def read_car_v2(archive: str | Path, laps: dict[int, list[Path]] | None = None) 
     box = (shell.positions.min(axis=0), shell.positions.max(axis=0))
     driven = [lap for n in shell.ordinals for lap in (laps or {}).get(n, [])]
     tyres = tyre_size(driven, shell.ordinals) if driven else None
-    scene = read_scene(archive, wheel_radius=lambda hub: wheel_radius(shell.positions, hub), box=box, tyres=tyres)
+    look = None
+    if textures:
+        from .forzacarlook import CarLook
+
+        look = CarLook.for_archive(archive)
+    scene = read_scene(archive, wheel_radius=lambda hub: wheel_radius(shell.positions, hub), box=box, tyres=tyres, look=look)
     if scene is None:
         return None
     wheels = [
@@ -366,6 +389,8 @@ def read_car_v2(archive: str | Path, laps: dict[int, list[Path]] | None = None) 
         materials=scene.materials,
         lods=lods,
         wheel_size="telemetry" if tyres is not None else "estimate",
+        images=scene.images,
+        paint=scene.paint,
     )
 
 
@@ -386,15 +411,16 @@ def split_pieces(pieces, limit: int = PIECE_VERTICES) -> list[tuple]:
     """
     A part's pieces as file pieces of at most `limit` vertices: whole source
     pieces packed together while they fit, one too big for it cut into runs of
-    triangles that do. Each: (positions, normals, faces, materials), faces sorted by material.
+    triangles that do. Each: (positions, normals, faces, materials, uvs or None), faces sorted by material.
     """
     import numpy as np
 
     runs = []
     for p in pieces:
         normals = p.normals if p.normals is not None else _vertex_normals(p.positions, p.faces)
+        uvs = getattr(p, "uvs", None)
         if len(p.positions) <= limit:
-            runs.append((p.positions, normals, p.faces, p.materials))
+            runs.append((p.positions, normals, p.faces, p.materials, uvs))
             continue
         start = 0
         while start < len(p.faces):
@@ -408,7 +434,8 @@ def split_pieces(pieces, limit: int = PIECE_VERTICES) -> list[tuple]:
                     hi = mid - 1
             f = p.faces[start:lo]
             used, inverse = np.unique(f, return_inverse=True)
-            runs.append((p.positions[used], normals[used], inverse.reshape(-1, 3), p.materials[start:lo]))
+            runs.append((p.positions[used], normals[used], inverse.reshape(-1, 3), p.materials[start:lo],
+                         None if uvs is None else uvs[used]))
             start = lo
     out = []
     batch: list = []
@@ -422,7 +449,10 @@ def split_pieces(pieces, limit: int = PIECE_VERTICES) -> list[tuple]:
                 faces = np.concatenate([r[2] + b for r, b in zip(batch, base)])
                 mats = np.concatenate([r[3] for r in batch])
                 order = np.argsort(mats, kind="stable")
-                out.append((pos, nor, faces[order], mats[order]))
+                uvs = None
+                if any(r[4] is not None for r in batch):
+                    uvs = np.concatenate([r[4] if r[4] is not None else np.zeros((len(r[0]), 2), np.float32) for r in batch])
+                out.append((pos, nor, faces[order], mats[order], uvs))
             batch, count = [], 0
         if run is not None:
             batch.append(run)
@@ -430,14 +460,29 @@ def split_pieces(pieces, limit: int = PIECE_VERTICES) -> list[tuple]:
     return out
 
 
-def _car_blob(car: CarV2) -> tuple[bytes, list[dict]]:
-    """A car's buffers, its levels as the header describes them, and the materials their faces use."""
+#: What a material keeps in the file, by version.
+MATERIAL_FIELDS = {
+    2: ("name", "kind", "colour", "alpha"),
+    3: ("name", "kind", "colour", "alpha", "texture", "normalTexture", "mrTexture", "alphaMode", "alphaCutoff",
+        "doubleSided", "roughness", "metallic", "uvSet"),
+}
+PICTURE_FIELDS = ("texture", "normalTexture", "mrTexture")
+
+
+def _car_blob(car: CarV2, version: int = 2) -> tuple[bytes, list[dict], list[dict], list]:
+    """
+    A car's buffers, its levels as the header describes them, the materials
+    their faces use, and (version 3) the pictures those materials name.
+    """
     import numpy as np
 
     buf = bytearray()
+    pictured = {
+        i for i, m in enumerate(car.materials) if version >= 3 and any(f in m for f in PICTURE_FIELDS)
+    }
 
-    def put(raw: bytes) -> int:
-        while len(buf) % 2:
+    def put(raw: bytes, align: int = 2) -> int:
+        while len(buf) % align:
             buf.append(0)
         at = len(buf)
         buf.extend(raw)
@@ -448,7 +493,7 @@ def _car_blob(car: CarV2) -> tuple[bytes, list[dict]]:
         out_parts = []
         for name, role, wheel, pivot, pieces in parts:
             file_pieces = []
-            for pos, nor, faces, mats in split_pieces(pieces):
+            for pos, nor, faces, mats, uvs in split_pieces(pieces):
                 if faces.size and faces.max() > 0xFFFF:
                     raise UnsupportedForza(f"{car.key}: a piece's indices past 16 bits")
                 mm = np.clip(np.rint(np.asarray(pos) * 1000.0), -32768, 32767).astype("<i2")
@@ -458,11 +503,16 @@ def _car_blob(car: CarV2) -> tuple[bytes, list[dict]]:
                 change = np.flatnonzero(np.diff(mats)) + 1
                 starts = np.r_[0, change]
                 counts = np.diff(np.r_[starts, len(mats)])
-                file_pieces.append({
+                piece = {
                     "vertexAt": vertex_at, "vertices": int(len(pos)), "normalAt": normal_at,
                     "faceAt": face_at, "faces": int(len(faces)),
                     "groups": [[int(mats[s]), int(c)] for s, c in zip(starts, counts)],
-                })
+                }
+                if version >= 3:
+                    textured = uvs is not None and any(int(mats[s]) in pictured for s in starts)
+                    piece["uvAt"] = put(np.asarray(uvs, dtype="<f4").tobytes(), 4) if textured else -1
+                    piece["uv2At"] = -1
+                file_pieces.append(piece)
             part = {"name": name, "role": role, "pivot": [round(float(v), 4) for v in pivot], "pieces": file_pieces}
             if wheel is not None:
                 part["wheel"] = wheel
@@ -475,24 +525,60 @@ def _car_blob(car: CarV2) -> tuple[bytes, list[dict]]:
         for part in lod["parts"]:
             for piece in part["pieces"]:
                 piece["groups"] = [[number[m], c] for m, c in piece["groups"]]
-    materials = [{k: v for k, v in car.materials[i].items() if k in ("name", "kind", "colour", "alpha")} for i in used]
-    return bytes(buf), lods, materials
+    keep = MATERIAL_FIELDS[3 if version >= 3 else 2]
+    materials = [{k: v for k, v in car.materials[i].items() if k in keep} for i in used]
+    # Only the pictures a kept material names, renumbered in their order.
+    images: list = []
+    if version >= 3:
+        at: dict[int, int] = {}
+        for m in materials:
+            for f in PICTURE_FIELDS:
+                if f in m:
+                    if m[f] not in at:
+                        at[m[f]] = len(images)
+                        images.append(car.images[m[f]])
+                    m[f] = at[m[f]]
+    else:
+        for m in materials:
+            for f in PICTURE_FIELDS:
+                m.pop(f, None)
+    return bytes(buf), lods, materials, images
 
 
-def write_pack(cars: list[CarV2], path: str | Path, *, game: str = GAME, source: str = "") -> int:
-    """Write the version 2 file described above; returns its size in bytes."""
+def write_pack(cars: list[CarV2], path: str | Path, *, game: str = GAME, source: str = "", version: int = FORMAT_VERSION) -> int:
+    """
+    Write the file described above, version 3 (pictures) or 2 (without);
+    returns its size in bytes.
+
+    Version 3 puts every picture after the cars' data, each stored once however
+    many cars name it (the tyres, a shared badge), and gives each car's
+    `images` with `at` from the start of the file, outside any gzip, so a
+    reader slices and decodes one directly.
+    """
     import numpy as np
     import tempfile
 
     entries = []
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryFile(dir=path.parent) as blobs:
+    stored: dict = {}  # picture key -> (offset in the picture area, bytes, mime, width, height)
+    with tempfile.TemporaryFile(dir=path.parent) as blobs, tempfile.TemporaryFile(dir=path.parent) as pictures:
         at = 0
+        picture_at = 0
         for car in cars:
-            raw, lods, materials = _car_blob(car)
+            raw, lods, materials, images = _car_blob(car, version)
             packed = gzip.compress(raw, 6)
             blobs.write(packed)
+            refs = []
+            for image in images:
+                if image.key not in stored:
+                    pad = -picture_at % 4
+                    pictures.write(b"\x00" * pad)
+                    picture_at += pad
+                    pictures.write(image.data)
+                    stored[image.key] = (picture_at, len(image.data), image.mime, image.width, image.height)
+                    picture_at += len(image.data)
+                refs.append(stored[image.key])
             body = np.concatenate([p.positions for _, role, _, _, pieces in car.lods[0] if role == "body" for p in pieces])
             ground = car.ground
             entries.append({
@@ -505,15 +591,22 @@ def write_pack(cars: list[CarV2], path: str | Path, *, game: str = GAME, source:
                 "materials": materials,
                 "lods": lods,
                 "dataAt": at, "dataBytes": len(packed), "rawBytes": len(raw),
+                **({"paint": car.paint, "_images": refs} if version >= 3 else {}),
             })
             at += len(packed)
+        blob_bytes = at
         # The header says where each car is from the start of the file, so its own length is settled first.
         base = 0
         for _ in range(8):
             for e, rel in zip(entries, _relative(entries, base)):
                 e["dataAt"] = rel
+                if version >= 3:
+                    pictures_start = base + blob_bytes + (-(base + blob_bytes) % 4)
+                    e["images"] = [{"at": pictures_start + o, "bytes": n, "mime": mime, "width": w, "height": h}
+                                   for o, n, mime, w, h in e["_images"]]
             header = json.dumps(
-                {"format": "heat3d-cars", "version": FORMAT_VERSION, "game": game, "source": source, "cars": entries},
+                {"format": "heat3d-cars", "version": version, "game": game, "source": source,
+                 "cars": [{k: v for k, v in e.items() if k != "_images"} for e in entries]},
                 separators=(",", ":"),
             ).encode("utf-8")
             start = 12 + len(header)
@@ -522,11 +615,16 @@ def write_pack(cars: list[CarV2], path: str | Path, *, game: str = GAME, source:
                 break
             base = start
         blobs.seek(0)
+        pictures.seek(0)
         with open(path, "wb") as out:
-            out.write(MAGIC_V2 + struct.pack("<I", len(header)) + header)
+            out.write((MAGIC_V3 if version >= 3 else MAGIC_V2) + struct.pack("<I", len(header)) + header)
             out.write(b" " * (-(12 + len(header)) % 4))
             while chunk := blobs.read(1 << 20):
                 out.write(chunk)
+            if version >= 3:
+                out.write(b"\x00" * (-out.tell() % 4))
+                while chunk := pictures.read(1 << 20):
+                    out.write(chunk)
     return path.stat().st_size
 
 

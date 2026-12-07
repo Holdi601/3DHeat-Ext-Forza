@@ -4,8 +4,8 @@
 Forza install (Forza Horizon or Forza Motorsport, the ForzaTech engine): give it
 a lap you drove, and it writes the road, the verge and grass, the kerbs,
 barriers, tyre walls, signs and buildings around it, plus what the game puts out
-for that race alone, as one `.glb`. It also writes every car at low detail into
-one file.
+for that race alone, as one `.glb`. It also writes every car, in its paint or
+livery, into one file.
 
 **Why would I use it?** To see your laps in the
 [3DHeat](https://github.com/Holdi601/3DHeat) viewer on the real track: speed,
@@ -78,7 +78,7 @@ needed.
 3. `course` says which track and race it found and ends with
    `wrote my_course.glb (... bytes)`; without `-o` the file is named after the
    course (`"Example Circuit"` -> `example_circuit.glb`). `cars` writes
-   `forza.h3dcars` (about 5 MB, in seconds). Both land in the folder you ran
+   `forza.h3dcars` (about 3 GB for a full install, in about 15 minutes). Both land in the folder you ran
    them in.
 4. Open them in the [3DHeat viewer](https://github.com/Holdi601/3DHeat#quick-start):
    download the viewer (**Code -> Download ZIP**, unpack) and double-click
@@ -119,7 +119,7 @@ folder of a 3DHeat checkout, or a `3DHeat-GameFiles` folder beside this one.
 | `courses [-o folder]` | `course` for every course in a recorded lap library | [Commands](https://holdi601.github.io/3DHeat-Ext-Forza/commands.html#courses) |
 | `races [--markdown file]` | every race the game defines, and whether your exports of it are current | [Commands](https://holdi601.github.io/3DHeat-Ext-Forza/commands.html#races) |
 | `terrain <track folder> -o file.glb (--box ... \| --route ...)` | a piece of track by world coordinates | [Commands](https://holdi601.github.io/3DHeat-Ext-Forza/commands.html#terrain) |
-| `cars [-o forza.h3dcars]` | every car at low detail, for the viewer's Race analysis tab | [Forza cars](https://holdi601.github.io/3DHeat-Ext-Forza/forza-cars.html) |
+| `cars [-o forza.h3dcars]` | every car with its paint, livery and pictures, for the viewer's Race analysis tab | [Forza cars](https://holdi601.github.io/3DHeat-Ext-Forza/forza-cars.html) |
 | `identify <file>` | what a Forza file is (a `.minizip` archive or a ForzaTech model) | [Inspecting Forza files](https://holdi601.github.io/3DHeat-Ext-Forza/inspecting-files.html) |
 | `list <.minizip>`, `extract <.minizip> <entry>` | what an archive holds, one entry out | [Inspecting Forza files](https://holdi601.github.io/3DHeat-Ext-Forza/inspecting-files.html) |
 

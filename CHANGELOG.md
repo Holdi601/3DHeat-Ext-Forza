@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.6.0
+
+- `cars` writes car file version 3 (`H3DCARS3`): each car in the paint it comes in (the first colour it
+  is sold in, base coat and metallic flake mixed as the game mixes them) or, for a race car, its livery as
+  a picture over the body; livery stickers, badges, labels and the second-colour stripes and scripts as
+  cut-out pictures; the coarse interior and brake discs as pictures; one tyre picture with tread and
+  sidewall lettering shared by every car; see-through glass and lamp lenses; roughness and metal from
+  the game's materials, with normal and roughness/metal maps beside the pictures that have them. UVs are
+  written per piece where a material has a picture. Pictures are JPEG, or PNG with a cut-out, at most
+  1024 pixels, each stored once in the file; a car carries about 0.4-1.4 MB of them. A full install
+  takes about 15 minutes and about 3 GB. `--format 2` still writes version 2 (no pictures).
+- Texture swatches in BC4, BC5 and BC6H are read (car normal maps and masks), and a smaller mip level is
+  decoded directly when only a small picture is needed.
+
 ## 1.5.0
 
 - Courses (course format 3, older ones are re-exported): cut-out surfaces - chain-link fences, nets,
