@@ -222,8 +222,8 @@ layout is on [ForzaTech](reader-forzatech.md#placement-files-pgeo).
   path give the cell's square (`x * size` to `(x + 1) * size`), and only cells
   overlapping the lap's box, in a wanted category, are opened.
 - Categories by default: `barriers`, `props`, `signs`, `buildings`,
-  `infrastructure`, `bridges`, `rocks`, `evolving`. `--trees` adds `trees`,
-  `bushes` and `smashables`. These are never read: `grasstemplate`,
+  `infrastructure`, `bridges`, `rocks`, `evolving`, `trees`, `bushes` and
+  `smashables`; `--no-trees` leaves the last three out. These are never read: `grasstemplate`,
   `crowdtemplate` and `cwdspline` (grass and spectators: the game draws them as
   animated sprites, there is no geometry).
 - Each file belongs to a **layer**, read from its name after
@@ -252,7 +252,7 @@ layout is on [ForzaTech](reader-forzatech.md#placement-files-pgeo).
 | bridges | `structure:bridges` | 0.45, 0.45, 0.45 |
 | rocks | `structure:rocks` | 0.30, 0.28, 0.25 |
 | smashables | `structure:smashables` | 0.12, 0.22, 0.06 |
-| trees, bushes | `structure:trees` | 0.10, 0.20, 0.05 |
+| trees, bushes | `plants:<model>`, instanced (`structure:trees` with `--trees-as soup`) | 0.10, 0.20, 0.05 |
 
 ### The model's geometry
 
@@ -509,7 +509,7 @@ source. They are not re-run by the tests unless the game is installed.
 
 ## Not drawn
 
-- Trees and bushes unless `--trees`. Grass and crowds never (the game draws them as sprites).
+- Trees and bushes with `--no-trees`. Grass and crowds never (the game draws them as sprites).
 - A race's own models that the track does not ship (see [The race's own layer](#the-races-own-layer)).
 - Projected decal materials on models.
 - Sign prints that are alpha-blended over their board come out opaque.

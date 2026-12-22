@@ -134,7 +134,8 @@ texture or material name follows the category, for example
 | barriers, props, signs, infrastructure, bridges, rocks | yes |
 | buildings | yes (whole-building stand-ins where the game has them) |
 | kerbs | yes, as ground |
-| trees, bushes, smashables | with `--trees` |
+| trees, bushes | yes, as instanced plants (`plants:<model>`; `--no-trees` leaves them out, `--trees-as soup` melts them into `structure:trees`) |
+| smashables | yes (`--no-trees` leaves them out) |
 | the race's own layer | `structure:event_<category>`, when the lap follows one of the game's races |
 | other switched-on layers | `structure:layer_<category>` |
 
@@ -151,7 +152,7 @@ give, copies are left out. Kerbs are never simplified or left out. See
 |---|---|
 | a smaller file | `--no-textures` (flat colours), `--texture-size 1024` or `512`, `--detail-budget N`, `--margin 40` |
 | just the ground | `--no-placed` |
-| the scenery too | `--trees` |
+| no trees, bushes or smashables | `--no-trees` |
 | a different season | `--season winter` |
 | a game installed where it is not searched | `--track` |
 | a lap the search does not place | `--track` |

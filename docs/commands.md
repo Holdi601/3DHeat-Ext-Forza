@@ -79,7 +79,8 @@ which of the game's races. See [Course export](course-export.md).
 | `--no-textures` | off | flat colours only: a far smaller file. This also skips the road/verge split |
 | `--season {summer,autumn,winter,spring}` | summer | which season's ground maps and model textures |
 | `--no-placed` | off | terrain only: no kerbs, barriers, signs, buildings |
-| `--trees` | off | also place trees, bushes and smashables |
+| `--trees`, `--no-trees` | on | place trees, bushes and smashables; `--no-trees` leaves them out |
+| `--trees-as {plants,soup}` | plants | `plants`: each tree model once in every level of detail, every tree an instance the viewer draws by its distance; `soup`: melted into the `structure:trees` part inside the triangle budget (many triangles) |
 | `--detail-budget N` | automatic | a ceiling on triangles for everything placed; see [Levels of detail and the budget](https://holdi601.github.io/3DHeat-GameFiles/detail-budget.html) |
 | `--track DIR` | searched | the track folder (under `media\Tracks`, holding `GeoChunk0.minizip`) if the installed game should not be searched |
 | `--game {forza,beamng,acrally}` | what the lap file says, else `forza` | which game the lap is from (see below) |
@@ -115,8 +116,8 @@ heat3d-forza-maps course "Example Circuit"
 # One lap file, a narrower band, a smaller file
 heat3d-forza-maps course lap.json -o example.glb --margin 40 --texture-size 1024
 
-# Winter textures, trees included
-heat3d-forza-maps course "Example Circuit" --season winter --trees
+# Winter textures, without trees
+heat3d-forza-maps course "Example Circuit" --season winter --no-trees
 
 # A hard ceiling of 500,000 placed triangles
 heat3d-forza-maps course lap.json --detail-budget 500000
@@ -148,7 +149,7 @@ This runs `course` on every course folder in a recorded lap library, writing one
 | `--force` | off | export again what already has a `.glb` |
 | `--track DIR` | searched | as for `course` |
 | `--margin M` | 80 | as for `course` |
-| `--texture-size`, `--no-textures`, `--season`, `--no-placed`, `--trees`, `--detail-budget` | | as for `course` |
+| `--texture-size`, `--no-textures`, `--season`, `--no-placed`, `--trees`/`--no-trees`, `--trees-as`, `--detail-budget` | | as for `course` |
 
 What counts as a course folder: a direct sub-folder of the library named the
 way FH Companion names courses. A course it knows the race of is
@@ -233,7 +234,7 @@ than a drive.
 | `--box X0 Z0 X1 Z1` | | the region, in the game's metres (x and z, as the telemetry reports them); corners in any order |
 | `--route FILE` | | a route JSON with `"bounds": {"min": [x, y, z], "max": [x, y, z]}`, as `heat3d_capture route` and `heat3d_capture laps` write it; read as UTF-8, with or without a byte-order mark |
 | `--margin M` | **100** | metres added around a route's bounds, and the corridor width when the route has a line |
-| `--texture-size`, `--no-textures`, `--season`, `--no-placed`, `--trees`, `--detail-budget` | | as for `course` |
+| `--texture-size`, `--no-textures`, `--season`, `--no-placed`, `--trees`/`--no-trees`, `--trees-as`, `--detail-budget` | | as for `course` |
 
 Give exactly one of `--box` and `--route`, otherwise the exit code is 2. With
 `--route`, the cut is the route's `bounds` (`min`/`max`, x and z) widened by the

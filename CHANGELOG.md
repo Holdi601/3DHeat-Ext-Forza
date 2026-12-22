@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.7.0
+
+- `course`, `courses` and `terrain` place trees, bushes and smashables by default. Trees and bushes are instanced
+  (glTF `EXT_mesh_gpu_instancing`): each model once as `plants:<model>` in every level of detail it has, every tree
+  an instance, outside the triangle budget, so the viewer draws them by distance and **Level detail: Full** shows the
+  game's finest everywhere. Measured on one free-roam course: 21,562 trees melted in would have been 25 million
+  triangles and a 1.2 GB file even at their coarsest. `--trees-as soup` melts them in as before; `--no-trees` leaves
+  them out, as the default did before.
+
 ## 1.6.0
 
 - `cars` writes car file version 3 (`H3DCARS3`): each car in the paint it comes in (the first colour it

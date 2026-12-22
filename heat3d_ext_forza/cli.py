@@ -250,8 +250,9 @@ def _write_course(
             corridor=corridor,
             route_id=route_id,
             route_assets=route_assets,
+            plants=args.trees and getattr(args, "trees_as", "plants") == "plants",
         )
-        if placed.parts:
+        if placed.parts or placed.kinds:
             print(
                 f"\n  placed on it ({placed.triangles():,} triangles of a "
                 f"{placed.budget:,} budget, {len(placed.textures)} textures):"
@@ -295,6 +296,10 @@ def _write_course(
         uvs=np.concatenate(uvs).astype(np.float32) if textured else None,
         extras=about,
     )
+    if not args.no_placed and placed.kinds:
+        from .plantkinds import append_kinds
+
+        append_kinds(written, placed.kinds)
     print(f"\nwrote {written} ({written.stat().st_size:,} bytes)")
     return written
 
@@ -967,8 +972,21 @@ def _export_options(p) -> None:
     )
     p.add_argument(
         "--trees",
-        action="store_true",
-        help="also place trees and bushes (many triangles, and they hide the road)",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help=(
+            "place trees, bushes and smashables, as the game stands them (the default; --no-trees leaves them "
+            "out, as before 1.7.0)"
+        ),
+    )
+    p.add_argument(
+        "--trees-as",
+        choices=("plants", "soup"),
+        default="plants",
+        help=(
+            "plants (default): each tree model once in every level of detail, every tree an instance the viewer "
+            "draws by its distance; soup: melted into one part inside the triangle budget (many triangles)"
+        ),
     )
     p.add_argument(
         "--detail-budget",

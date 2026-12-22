@@ -40,7 +40,11 @@ def outputs():
     return ["### `.glb` parts", "",
             f"Ground, per 512 m terrain tile (its grid name): {tiled}; then {flat}.", "",
             f"Placed and world-space models: {placed}; a part with its own texture adds the texture's name "
-            "after a space.", "",
+            "after a space (`structure:trees` only with `--trees-as soup`).", "",
+            "Trees and bushes (the default `--trees-as plants`): one node `plants:<model>` per tree model (and "
+            "`plants:<model> mirrored` for mirrored copies) with `EXT_mesh_gpu_instancing` over its finest level, "
+            "`extras.lods` its coarser levels, plain shapes (POSITION, NORMAL, COLOR_0: each corner in its "
+            "texture's mean colour), no `extras.lodDistances`.", "",
             f"A race's own layer: `{placement.EVENT_PART.format('<category>')}` (extras "
             "`{\"layer\": \"event\", \"route\": <id>}`); another switched-on layer: "
             f"`{placement.LAYER_PART.format('<category>')}` (extras `{{\"layer\": \"layer\"}}`); "

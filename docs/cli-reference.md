@@ -47,7 +47,8 @@ It reads the files of your own install; what it writes stays on your machine.
 ```text
 usage: heat3d-forza-maps course [-h] [--texture-size {2048,1024,512}] [--no-textures]
                                 [--season {summer,autumn,winter,spring}] [--no-placed]
-                                [--trees] [--detail-budget DETAIL_BUDGET] [-o OUT]
+                                [--trees | --no-trees] [--trees-as {plants,soup}]
+                                [--detail-budget DETAIL_BUDGET] [-o OUT]
                                 [--track TRACK] [--margin MARGIN]
                                 [--game {forza,beamng,acrally}] [--level LEVEL]
                                 [--install INSTALL]
@@ -67,8 +68,13 @@ options:
                         which season's ground maps and model textures to use
   --no-placed           terrain only: leave out kerbs, barriers, tyre walls, signs and
                         buildings
-  --trees               also place trees and bushes (many triangles, and they hide the
-                        road)
+  --trees, --no-trees   place trees, bushes and smashables, as the game stands them
+                        (the default; --no-trees leaves them out, as before 1.7.0)
+  --trees-as {plants,soup}
+                        plants (default): each tree model once in every level of
+                        detail, every tree an instance the viewer draws by its
+                        distance; soup: melted into one part inside the triangle
+                        budget (many triangles)
   --detail-budget DETAIL_BUDGET
                         a ceiling on triangles for everything placed; the costliest
                         models drop to coarser levels of detail until it fits, and
@@ -96,7 +102,8 @@ options:
 ```text
 usage: heat3d-forza-maps courses [-h] [--texture-size {2048,1024,512}] [--no-textures]
                                  [--season {summer,autumn,winter,spring}]
-                                 [--no-placed] [--trees]
+                                 [--no-placed] [--trees | --no-trees]
+                                 [--trees-as {plants,soup}]
                                  [--detail-budget DETAIL_BUDGET] [-o OUT]
                                  [--library LIBRARY] [--only ONLY [ONLY ...]]
                                  [--force] [--track TRACK] [--margin MARGIN]
@@ -111,8 +118,13 @@ options:
                         which season's ground maps and model textures to use
   --no-placed           terrain only: leave out kerbs, barriers, tyre walls, signs and
                         buildings
-  --trees               also place trees and bushes (many triangles, and they hide the
-                        road)
+  --trees, --no-trees   place trees, bushes and smashables, as the game stands them
+                        (the default; --no-trees leaves them out, as before 1.7.0)
+  --trees-as {plants,soup}
+                        plants (default): each tree model once in every level of
+                        detail, every tree an instance the viewer draws by its
+                        distance; soup: melted into one part inside the triangle
+                        budget (many triangles)
   --detail-budget DETAIL_BUDGET
                         a ceiling on triangles for everything placed; the costliest
                         models drop to coarser levels of detail until it fits, and
@@ -148,14 +160,18 @@ options:
 
 ```text
 usage: heat3d-forza-maps cars [-h] [-o OUT] [--game GAME] [--library LIBRARY]
+                              [--format {2,3}]
 
 options:
   -h, --help         show this help message and exit
-  -o, --out OUT      the file to write (default $HEAT3D_LEVELS/forza/forza.h3dcars, else
-                     ./forza.h3dcars)
+  -o, --out OUT      the file to write (default $HEAT3D_LEVELS/forza/forza.h3dcars,
+                     else ./forza.h3dcars)
   --game GAME        the game's folder, if not the installed one found
-  --library LIBRARY  the lap library the tyres are measured from (default: FH Companion's,
-                     under %LOCALAPPDATA%)
+  --library LIBRARY  the lap library the tyres are measured from (default: FH
+                     Companion's, under %LOCALAPPDATA%)
+  --format {2,3}     3 (default): with the game's paint, liveries, badges, tyres and
+                     glass as pictures and materials; 2: shapes and plain colours
+                     only, for an older viewer
 ```
 
 ## `catalog`
@@ -189,7 +205,8 @@ options:
 ```text
 usage: heat3d-forza-maps terrain [-h] [--texture-size {2048,1024,512}] [--no-textures]
                                  [--season {summer,autumn,winter,spring}]
-                                 [--no-placed] [--trees]
+                                 [--no-placed] [--trees | --no-trees]
+                                 [--trees-as {plants,soup}]
                                  [--detail-budget DETAIL_BUDGET] -o OUT
                                  [--box X0 Z0 X1 Z1] [--route ROUTE] [--margin MARGIN]
                                  path
@@ -207,8 +224,13 @@ options:
                         which season's ground maps and model textures to use
   --no-placed           terrain only: leave out kerbs, barriers, tyre walls, signs and
                         buildings
-  --trees               also place trees and bushes (many triangles, and they hide the
-                        road)
+  --trees, --no-trees   place trees, bushes and smashables, as the game stands them
+                        (the default; --no-trees leaves them out, as before 1.7.0)
+  --trees-as {plants,soup}
+                        plants (default): each tree model once in every level of
+                        detail, every tree an instance the viewer draws by its
+                        distance; soup: melted into one part inside the triangle
+                        budget (many triangles)
   --detail-budget DETAIL_BUDGET
                         a ceiling on triangles for everything placed; the costliest
                         models drop to coarser levels of detail until it fits, and
@@ -276,10 +298,12 @@ options:
 
 Ground, per 512 m terrain tile (its grid name): `ground:terrain x<X> z<Z>`, `ground:verge x<X> z<Z>`, `ground:road x<X> z<Z>`; then `water:water`, `ground:tyre marks`, `ground:markings`.
 
-Placed and world-space models: `ground:kerbs`, `ground:venue`, `ground:plinths`, `structure:barriers`, `structure:props`, `structure:signs`, `structure:buildings`, `structure:infrastructure`, `structure:bridges`, `structure:rocks`, `structure:smashables`, `structure:trees`; a part with its own texture adds the texture's name after a space.
+Placed and world-space models: `ground:kerbs`, `ground:venue`, `ground:plinths`, `structure:barriers`, `structure:props`, `structure:signs`, `structure:buildings`, `structure:infrastructure`, `structure:bridges`, `structure:rocks`, `structure:smashables`, `structure:trees`; a part with its own texture adds the texture's name after a space (`structure:trees` only with `--trees-as soup`).
+
+Trees and bushes (the default `--trees-as plants`): one node `plants:<model>` per tree model (and `plants:<model> mirrored` for mirrored copies) with `EXT_mesh_gpu_instancing` over its finest level, `extras.lods` its coarser levels, plain shapes (POSITION, NORMAL, COLOR_0: each corner in its texture's mean colour), no `extras.lodDistances`.
 
 A race's own layer: `structure:event_<category>` (extras `{"layer": "event", "route": <id>}`); another switched-on layer: `structure:layer_<category>` (extras `{"layer": "layer"}`); a venue's own ground: `ground:venue` (extras `{"layer": "venue"}`).
 
 ### `asset.extras`
 
-`course_format` (2), `route`, and unless `--no-placed`: `event_copies`, `event_kinds`, `hidden`, `venue`, `layers`.
+`course_format` (3), `route`, and unless `--no-placed`: `event_copies`, `event_kinds`, `hidden`, `venue`, `layers`.

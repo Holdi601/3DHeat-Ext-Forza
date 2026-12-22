@@ -109,9 +109,10 @@ VARIANT_AT = 60
 _RECORD = re.compile(rb"[\x05-\x7f]\x00\x00\x00([A-Za-z0-9_\-]{2,120}_3[Dd])")
 
 #: Categories and the part each is exported as. Kerbs are pulled out of props
-#: below. Left out by default: `trees` and `bushes` (hundreds of thousands of
-#: leaf cards, and they hide the road), and `grasstemplate`, `crowdtemplate` and
-#: `cwdspline` (grass and spectators: animated sprites, no geometry). `evolving`
+#: below. `trees` and `bushes` (hundreds of thousands of leaf cards) are placed
+#: unless `--no-trees`, as instanced kinds (`tree_kinds`) unless `--trees-as soup`;
+#: `grasstemplate`, `crowdtemplate` and `cwdspline` (grass and spectators:
+#: animated sprites, no geometry) never are. `evolving`
 #: (sites that change with progression) is read, but only ever as a layer of
 #: its own (see `layer_of`).
 CATEGORIES = {
@@ -953,6 +954,9 @@ class Placed:
     #: ground it hides but that is kept, its replacement not being shipped.
     hidden: int = 0
     kept_ground: list[str] = field(default_factory=list)
+    #: Trees and bushes as instanced kinds (`plantkinds.Kind`), when placed as plants: apart from `parts` and the
+    #: budget.
+    kinds: list = field(default_factory=list)
 
     def triangles(self) -> int:
         return sum(len(m.faces) for m in self.parts.values())
@@ -965,6 +969,11 @@ class Placed:
             triangles = sum(len(m.faces) for name, m in self.parts.items() if name.split(" ")[0] == part)
             lines.append(
                 f"    {copies:7,} placed  {len(models):4} models  {triangles:10,} triangles  {part}"
+            )
+        if self.kinds:
+            copies = sum(k.count for k in self.kinds)
+            lines.append(
+                f"    {copies:7,} placed  {len(self.kinds):4} kinds   instanced, every level of detail  plants:trees"
             )
         if self.venue:
             lines.append(
@@ -1081,9 +1090,11 @@ def place_in_box(
     corridor=None,
     route_id: int | None = None,
     route_assets=None,
+    plants: bool = False,
 ) -> Placed:
     """
-    Every placed model standing inside a box, grouped into export parts.
+    Every placed model standing inside a box, grouped into export parts. With `plants`, trees and bushes go to
+    `Placed.kinds` as instanced kinds (every level of detail, outside the budget) instead of a part.
 
     `route` is where the car drove, world positions (x, y, z) or (x, z). Detail
     goes to what stands near it; without one, to what stands near the middle
@@ -1113,7 +1124,7 @@ def place_in_box(
         return _place(
             track, low, high, categories, budget, models, _plane(route, low, high), corridor,
             route_id if route_id is not None else getattr(route_assets, "id", None),
-            route_assets, hidden_world, route3d=route,
+            route_assets, hidden_world, route3d=route, plants=plants,
         )
     finally:
         if shelf is not None:
@@ -1147,7 +1158,7 @@ def _covered(points: np.ndarray, boxes: np.ndarray) -> np.ndarray:
 
 def _place(
     track, low, high, categories, budget, models: ModelShelf, route: np.ndarray, corridor=None, route_id=None,
-    route_assets=None, hidden_world=frozenset(), route3d=None,
+    route_assets=None, hidden_world=frozenset(), route3d=None, plants=False,
 ) -> Placed:
     out = Placed(route_id=route_id)
     hidden = _Hidden(route_assets.hidden if route_assets is not None else np.zeros((0, 3)))
@@ -1252,6 +1263,9 @@ def _place(
             (out.see_through if stem in models.see_through else out.missing).add(stem)
             continue
         loaded[key] = (model, _unique(np.concatenate(chunks)))
+    if plants:
+        trees = {k: loaded.pop(k) for k in [k for k in loaded if part_of[k] == CATEGORIES["trees"]]}
+        out.kinds = tree_kinds(trees, models)
 
     # Each model's copies in three bands by distance from the driving, each band
     # its own entry in the budget: near copies start at the finest level, the
@@ -1346,6 +1360,51 @@ def _place(
 
     for name, pieces in blocks.items():
         out.parts[name] = _merge_blocks(pieces)
+    return out
+
+
+def tree_kinds(trees: dict, models) -> list:
+    """The free-roam trees and bushes (key -> (model, copies)) as instanced kinds: each model in every level of
+    detail it has, each corner in its face's texture's colour (the mean of its drawn pixels), else the trees'
+    colour."""
+    from .plantkinds import copy_matrices, make_kinds
+
+    means: dict[str, np.ndarray | None] = {}
+
+    def mean(texture: str | None):
+        if not texture or not models.textures:
+            return None
+        if texture not in means:
+            image = models.textures.image(texture)
+            colour = None
+            if image is not None and image.size:
+                px = image.reshape(-1, image.shape[2]).astype(np.float64)
+                if image.shape[2] == 4 and (px[:, 3] >= 128).any():
+                    px = px[px[:, 3] >= 128]
+                colour = (px[:, :3].mean(axis=0) / 255.0).astype(np.float32)
+            means[texture] = colour
+        return means[texture]
+
+    fallback = (np.array(FALLBACK_COLOURS[CATEGORIES["trees"]], np.float32) ** (1 / 2.2)).astype(np.float32)  # linear -> sRGB
+    out = []
+    for key, (model, copies) in sorted(trees.items()):
+        shapes, labels = [], []
+        for number, level in enumerate(model.levels):
+            if not len(level.faces):
+                continue
+            colours = np.tile(fallback, (len(level.positions), 1))
+            if level.texture is not None and len(level.texture):
+                for index in np.unique(level.texture[:, 0]):
+                    c = mean(model.textures[index]) if index >= 0 else None
+                    if c is not None:
+                        colours[level.faces[level.texture[:, 0] == index].ravel()] = c
+            shapes.append((level.positions, level.faces, colours))
+            labels.append(f"lod{number}")
+        if not shapes:
+            continue
+        a, t = copy_matrices(copies)
+        kinds, _left = make_kinds(key.split("@")[0], a, t, shapes, labels, None)
+        out += kinds
     return out
 
 

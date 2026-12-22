@@ -55,7 +55,7 @@ def red_swatch() -> bytes:
     return build_texture(block * 4, width=8, height=8, format_code=0)
 
 
-def write_track(folder):
+def write_track(folder, trees=False):
     folder.mkdir(parents=True)
     origin = (NAME_STEP / NAME_STEP * TILE_METRES, 100.0, 0.0)
     points, faces = grid(5, size=TILE_METRES, origin=origin)
@@ -79,6 +79,15 @@ def write_track(folder):
             low=(600, 0, 100), high=(700, 200, 200), category=b"PROPS",
         ),
         f"tracks\\t\\textures\\bar_armco_bclr_{GUID}_quality1.pb": red_swatch(),
+        **({
+            "tracks\\t\\scene\\models\\trees\\veg_oak\\veg_oak_cluster000.i.modelbin": rail_model(ARMCO_HASH),
+            "tracks\\t\\scene\\proc\\cellsize\\100\\6_1\\c100_trees_a.pgeo": pgeo(
+                {"veg_oak_3D": [((660.0, 100.0, 170.0), (0.0, 0.0, 1.0), UP, (2.0, 2.0, 2.0)),
+                                ((640.0, 100.0, 130.0), (1.0, 0.0, 0.0), UP, ONE),
+                                ((655.0, 100.0, 140.0), (1.0, 0.0, 0.0), UP, (-1.0, 1.0, 1.0))]},
+                low=(600, 0, 100), high=(700, 200, 200), category=b"TREES",
+            ),
+        } if trees else {}),
         f"tracks\\t\\textures\\kerb_bclr_{GUID}_quality1.pb": red_swatch(),
     }
     names = list(files)
@@ -137,6 +146,50 @@ def test_placed_models_can_be_left_out(tmp_path):
     names = [mesh.get("name", "") for mesh in document["meshes"]]
     assert not any(n.startswith("structure:") or n.startswith("ground:kerbs") for n in names)
 
+
+
+def test_trees_are_instanced_plants_unless_asked_otherwise(tmp_path):
+    from heat3d_ext_forza.forzaplacement import place
+    from heat3d_ext_forza.plantkinds import copy_matrices
+
+    track = write_track(tmp_path / "Tracks" / "Test", trees=True)
+    lap = write_lap(tmp_path / "lap.csv")
+    out = tmp_path / "course.glb"
+    assert main(["course", str(lap), "--track", str(track), "-o", str(out)]) == 0
+    document, _binary = read_back(out)
+    kinds = [n for n in document["nodes"] if n.get("name", "").startswith("plants:")]
+    assert sorted(n["name"] for n in kinds) == ["plants:veg_oak", "plants:veg_oak mirrored"]
+    plain = next(n for n in kinds if n["name"] == "plants:veg_oak")
+    inst = plain["extensions"]["EXT_mesh_gpu_instancing"]["attributes"]
+    assert document["accessors"][inst["TRANSLATION"]]["count"] == 2
+    prim = document["meshes"][plain["mesh"]]["primitives"][0]
+    assert {"POSITION", "NORMAL", "COLOR_0"} == set(prim["attributes"])
+    assert "EXT_mesh_gpu_instancing" in document["extensionsUsed"]
+    # Every node the scene names exists, and no tree is in the melted parts.
+    assert all(i < len(document["nodes"]) for i in document["scenes"][0]["nodes"])
+    assert not any(m.get("name", "").startswith("structure:trees") for m in document["meshes"])
+
+    soup = tmp_path / "soup.glb"
+    assert main(["course", str(lap), "--track", str(track), "-o", str(soup), "--trees-as", "soup"]) == 0
+    document, _binary = read_back(soup)
+    assert not any(n.get("name", "").startswith("plants:") for n in document["nodes"])
+    assert any(m.get("name", "").startswith("structure:trees") for m in document["meshes"])
+
+    none = tmp_path / "none.glb"
+    assert main(["course", str(lap), "--track", str(track), "-o", str(none), "--no-trees"]) == 0
+    document, _binary = read_back(none)
+    assert not any("trees" in n.get("name", "") for n in document["nodes"])
+
+    # An instance puts the model where `place` puts a copy.
+    copies = np.array([[660.0, 100.0, 170.0, 0, 0, 1, 0, 1, 0, 2, 2, 2, 0]])
+    a, t = copy_matrices(copies)
+    shape = np.array([[0, 0, 0], [4, 0, 0], [4, 1, 0], [0, 1, 0]], float)
+
+    class _L:
+        positions, normals, faces = shape, np.tile([0.0, 0.0, 1.0], (4, 1)), np.array([[0, 1, 2], [0, 2, 3]])
+
+    world, _n, _f = place(_L, copies)
+    assert np.allclose(shape @ a[0].T + t[0], world, atol=1e-5)
 
 def test_a_whole_library_one_file_a_course(tmp_path, capsys):
     """
