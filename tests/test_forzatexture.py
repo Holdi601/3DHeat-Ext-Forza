@@ -163,3 +163,18 @@ class TestBakingTheGround:
         assert np.abs(road[:, :, 0] - road[:, :, 1]).max() < 20
         assert (grass[:, :, 1] > grass[:, :, 0] + 10).all()
         assert (grass[:, :, 1] > grass[:, :, 2] + 10).all()
+
+
+def test_shrinking_keeps_colour_where_alpha_is_zero(tmp_path):
+    # Alpha here is data (gloss or a layer weight), not opacity: Pillow alone would weight the colour by it.
+    pixels = np.zeros((64, 64, 4), np.uint8)
+    pixels[..., 0], pixels[..., 1], pixels[..., 2] = 200, 120, 40
+    stem = "tracks\\mainmap\\textures\\mask_bclr_0123abcd-0000-0000-0000-000000000000"
+    track = build_track(
+        tmp_path / "MainMap",
+        {f"{stem}_quality1.pb": build_texture(pixels.tobytes(), width=64, height=64, format_code=RGBA8)},
+    )
+    with TextureShelf(track) as shelf:
+        image = shelf.best("mask_bclr", largest=16)
+    assert image.shape == (16, 16, 4) and image[..., 3].max() == 0
+    assert np.abs(image[..., :3].astype(int) - [200, 120, 40]).max() <= 1

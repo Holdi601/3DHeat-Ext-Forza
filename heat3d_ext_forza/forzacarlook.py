@@ -80,6 +80,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .forzatech import UnsupportedForza, read_model
+from .forzatexture import resize_bands
 
 # ------------------------------------------------------------------ properties
 
@@ -475,7 +476,7 @@ class CarLook:
                     if cut is None:
                         return None
                     if cut.shape[:2] != rgba.shape[:2]:
-                        cut = np.asarray(Image.fromarray(cut).resize(rgba.shape[1::-1], Image.BILINEAR))
+                        cut = np.asarray(resize_bands(Image.fromarray(cut), rgba.shape[1::-1], Image.BILINEAR))
                     rgba[..., 3] = cut[..., 0]
                 elif not picture.alpha:
                     rgba[..., 3] = 255
@@ -490,7 +491,7 @@ class CarLook:
         h, w = rgba.shape[:2]
         if max(h, w) > picture.largest:
             scale = picture.largest / max(h, w)
-            rgba = np.asarray(Image.fromarray(rgba).resize((max(4, round(w * scale)), max(4, round(h * scale))), Image.LANCZOS))
+            rgba = np.asarray(resize_bands(Image.fromarray(rgba), (max(4, round(w * scale)), max(4, round(h * scale))), Image.LANCZOS))
             h, w = rgba.shape[:2]
         alpha = picture.role == "base" and picture.alpha and int(rgba[..., 3].min()) < 250
         buf = io.BytesIO()

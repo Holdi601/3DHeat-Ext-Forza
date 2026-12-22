@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Track textures, tile maps and car pictures keep their colour where alpha is 0 or low when shrunk: each
+  channel is resized on its own (Pillow weights an RGBA picture's colour by its alpha, which turned masks and
+  layer weights black).
+
 ## 1.7.0
 
 - `course`, `courses` and `terrain` place trees, bushes and smashables by default. Trees and bushes are instanced

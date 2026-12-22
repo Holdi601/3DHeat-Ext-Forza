@@ -114,6 +114,16 @@ def _level_bytes(width: int, height: int, dxgi: int, per_pixel: float) -> int:
     return int(-(-width // 4) * 4 * -(-height // 4) * 4 * per_pixel)
 
 
+def resize_bands(im, size: tuple[int, int], resample):
+    """An image resized channel by channel. Pillow weights an RGBA image's colour by its alpha when it resizes,
+    so where alpha is 0 the colour came out black: wrong where alpha is data (masks, gloss, layer weights)."""
+    from PIL import Image
+
+    if im.mode != "RGBA":
+        return im.resize(size, resample)
+    return Image.merge("RGBA", [band.resize(size, resample) for band in im.split()])
+
+
 def read_texture(data: bytes, *, largest: int | None = None):
     """
     A `.pb` or `.swatchbin`, as an (height, width, 4) uint8 array.
@@ -304,7 +314,7 @@ class TextureShelf:
         if max(height, width) > largest:
             scale = largest / max(height, width)
             size = (max(4, round(width * scale)), max(4, round(height * scale)))
-            image = np.asarray(Image.fromarray(image).resize(size, Image.BOX))
+            image = np.asarray(resize_bands(Image.fromarray(image), size, Image.BOX))
         return image
 
     def tile_maps(self, x: int, z: int, *, season: str = "summer", quality: int = 5):
@@ -331,7 +341,7 @@ class TextureShelf:
         for key, image in found.items():
             if image.shape[0] != size:
                 found[key] = np.asarray(
-                    Image.fromarray(image).resize((size, size), Image.BILINEAR)
+                    resize_bands(Image.fromarray(image), (size, size), Image.BILINEAR)
                 )
         return found
 
