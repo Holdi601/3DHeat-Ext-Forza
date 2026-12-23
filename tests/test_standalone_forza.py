@@ -4,12 +4,21 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import struct
 from pathlib import Path
 
 import pytest
 
 from heat3d_ext_forza import cli, standalone_spec as S
 from heat3d_ext_forza.app import entry
+
+
+def glb_bytes(payload: bytes = b"") -> bytes:
+    """A whole glTF 2.0 binary carrying `payload` (the app refuses an empty or broken .glb)."""
+    js = b'{"asset":{"version":"2.0"}}' + b" " * 1
+    b = payload + b"\0" * (-len(payload) % 4)
+    body = struct.pack("<II", len(js), 0x4E4F534A) + js + struct.pack("<II", len(b), 0x004E4942) + b
+    return struct.pack("<4sII", b"glTF", 2, 12 + len(body)) + body
 
 
 @pytest.fixture(autouse=True)
@@ -64,7 +73,7 @@ def test_course_gains_and_changes(tmp_path, monkeypatch, capsys):
         """`course` without a game: writes a placeholder where it was told to."""
         assert args.verb == "course" and Path(args.lap).parent == lib
         exported.append(Path(args.lap).name)
-        args.out.write_bytes(b"glb")
+        args.out.write_bytes(glb_bytes(b"glb"))
         return 0
 
     monkeypatch.setattr(cli, "_run", fake_run)
@@ -125,7 +134,7 @@ def test_unnamed_courses_are_maps_and_a_jump_is_not(tmp_path, monkeypatch):
     # A file exported under the route's name before is that course's file, and the match is remembered.
     out = tmp_path / "levels" / "forza" / "courses"
     out.mkdir(parents=True)
-    (out / "route_1234_m120_m340.glb").write_bytes(b"glb")
+    (out / "route_1234_m120_m340.glb").write_bytes(glb_bytes(b"glb"))
     assert sorted(m.id for m in S._maps(game)) == ["alpha_circuit", "route_1234_m120_m340"]
     assert json.loads(S._route_cache().read_text()) == {"course_-120_-340_to_-120_-340": None}
 
@@ -165,7 +174,7 @@ def test_adopt_records_earlier_exports_without_touching_them(tmp_path, monkeypat
     out = tmp_path / "levels" / "forza"
     (out / "courses").mkdir(parents=True)
     for name in ("alpha_circuit", "bravo_sprint", "charlie_trail"):
-        (out / "courses" / f"{name}.glb").write_bytes(b"glb")
+        (out / "courses" / f"{name}.glb").write_bytes(glb_bytes(b"glb"))
     (out / "forza.h3dcars").write_bytes(b"cars")
     # A lap recorded after Bravo Sprint was exported.
     later = course(lib, "Bravo Sprint", 2) / "B" / "Car (car1)" / "tune" / "untagged" / "2026-01-02_lap.json"
