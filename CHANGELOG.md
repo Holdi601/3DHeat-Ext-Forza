@@ -1,6 +1,17 @@
 # Changelog
 
-## Unreleased
+## 1.8.0
+
+- Instanced trees and bushes are drawn in their own textures: each level of detail is one primitive per texture
+  (`TEXCOORD_0` on a repeating sampler), cut-out surfaces (leaves, fronds) with their alpha as glTF MASK and double
+  sided, as the placed parts are; the mean colour stays in `COLOR_0` as the fallback. Before, they were plain
+  vertex colour.
+- Every kind with more than one level carries `extras.lodDistances`, so **Level detail: Auto** switches levels by
+  distance (before, Auto drew what Full draws). The game's files hold no switching distances (a model says only
+  which levels it has, a placement file only where the copies stand), so they are estimated:
+  a level is drawn until its triangles cover 8 square pixels each on a 1080-pixel, 60-degree view, from the finest
+  level's size at the copies' median scale; `extras.lodDistanceSource` says `"estimated"`.
+- Course format 4 and output version 1.8.0: courses made by an older version show as outdated.
 
 - An extract that writes an empty or broken .glb (or any other empty file) is no longer recorded as
   installed: the map fails with "<file>: empty or broken glTF, not installed", and the status shows such a

@@ -3,23 +3,33 @@ Trees and bushes as instanced kinds: each model once, in every level of detail i
 instance (glTF `EXT_mesh_gpu_instancing`), so the 3DHeat viewer draws each tree in the shape its distance asks for -
 the model's finest level close up ("Level detail: Full" draws it everywhere), its coarser levels farther out.
 
-A kind is a node `plants:<model>`: its mesh the finest level, `extras.lods` the coarser ones. The game's switching
-distances are not read, so there is no `extras.lodDistances`: the viewer picks a level by the pixels a tree covers.
+A kind is a node `plants:<model>`: its mesh the finest level, `extras.lods` the coarser ones, `extras.lodDistances`
+how far each level but the last is drawn. The game keeps no switching distances in its files: a model holds only
+which levels it has (the `Modl` chunk: count, first and last level, a level mask), a placement file only where the
+copies stand, and the renderer's own settings ship in archives this tool does not read. So the distances are
+estimated by the rule the other one-level games' kinds use (`estimated_distances`): a level is drawn until its
+triangles cover 8 square pixels each on the viewer's reference view (1080 pixels high, 60 degrees), and
+`extras.lodDistanceSource` says "estimated".
 
-Shapes are plain, as the viewer draws its plants: POSITION, NORMAL and COLOR_0 (each corner in the colour of its
-face's texture: the mean of the texture's drawn pixels, sRGB), no images. A copy stands where `place` puts it: the
+Each shape is one primitive per texture it is drawn in: POSITION, NORMAL, TEXCOORD_0 and COLOR_0 (each corner in
+the colour of its face's texture: the mean of the texture's drawn pixels, sRGB, what the viewer shows where it does
+not draw the image), the texture's material (cut-out surfaces - leaves, fronds - MASK and double sided, their image
+with its alpha), on a repeating sampler (bark and fronds tile). Faces without a readable texture are one more
+primitive in the plain material. A copy stands where `place` puts it: the
 model's x, y and z along the copy's first axis, second axis and their cross product, each scaled first, then moved to
 its origin - the instance A = [ax sx, ay sy, az sz], t = origin. A copy with a negative size (a mirror) goes to a kind
 of its own whose shapes are mirrored along x (G = diag(-1, 1, 1)), placed by A G. Each copy's exact rows are written as
 `_ROW0`.. `_ROW2` where a rotation and a size along the model's axes do not say it exactly.
 
-`append_kinds` adds the kinds to a `.glb` already written (by 3DHeat GameFiles' writer): their meshes, a plain
-material and the instanced nodes go after what is there.
+`append_kinds` adds the kinds to a `.glb` already written (by 3DHeat GameFiles' writer): their meshes, images,
+materials and the instanced nodes go after what is there.
 """
 
 from __future__ import annotations
 
+import io
 import json
+import math
 import struct
 from dataclasses import dataclass
 from pathlib import Path
@@ -28,13 +38,24 @@ import numpy as np
 
 G = np.array([-1.0, 1.0, 1.0])
 
+#: The viewer's reference view for `lodDistances` (plants.ts LOD_REF_FOCAL_PX): 1080 pixels, 60 degrees high.
+REF_FOCAL_PX = 540.0 / math.tan(math.pi / 6)
+#: A level is drawn until its triangles would cover this many square pixels each on the reference view.
+PIXELS_PER_TRIANGLE = 8.0
+#: glTF: a repeating sampler, JPEG quality of the opaque images.
+_REPEAT = 10497
+_LINEAR, _LINEAR_MIPMAP = 9729, 9987
+JPEG_QUALITY = 90
+
 
 @dataclass
 class Kind:
     """One model's placements of one handedness."""
 
     name: str
-    shapes: list  # [(verts float32 (k, 3), faces uint32 (m, 3), colours float32 (k, 3) sRGB)], finest first
+    #: [(verts float32 (k, 3), faces uint32 (m, 3), colours float32 (k, 3) sRGB[, uvs float32 (k, 2) or None,
+    #: image per face int32 (m,) - an index into append_kinds' keys, -1 none - or None])], finest first
+    shapes: list
     labels: list  # "lod0", "lod1", ...
     lod_distances: list | None  # the distance up to which each shape but the last is drawn
     translation: np.ndarray  # (n, 3) float32
@@ -42,6 +63,8 @@ class Kind:
     scale: np.ndarray  # (n, 3) float32
     rows: np.ndarray | None  # (n, 3, 4) float32 exact affine rows, or None when TRS says every placement exactly
     height: float  # the tallest placement's top above its foot
+    #: Where `lod_distances` come from: "estimated" (the pixel rule), or None.
+    lod_source: str | None = None
 
     @property
     def count(self) -> int:
@@ -119,12 +142,12 @@ def make_kinds(name: str, a: np.ndarray, t: np.ndarray, shapes: list, labels: li
         aa = a[sel] * G[None, None, :] if flip else a[sel]
         q, s, exact = nearest_trs(aa)
         ks = []
-        for v, f, c in shapes:
+        for v, f, c, *rest in shapes:
             sv = np.asarray(v, np.float64)
             sf = np.asarray(f, np.int64)
             if flip:
                 sv, sf = sv * G, sf[:, [0, 2, 1]]
-            ks.append((sv.astype(np.float32), sf.astype(np.uint32), np.asarray(c, np.float32)))
+            ks.append((sv.astype(np.float32), sf.astype(np.uint32), np.asarray(c, np.float32), *rest))
         tt = t[sel]
         rows = None if exact.all() else np.concatenate([aa, tt[:, :, None]], 2).astype(np.float32)
         top = float(np.max(ks[0][0].astype(np.float64) @ aa[:, 1, :].T)) if len(ks[0][0]) else 0.0
@@ -132,6 +155,28 @@ def make_kinds(name: str, a: np.ndarray, t: np.ndarray, shapes: list, labels: li
                         list(lod_distances) if lod_distances else None, tt.astype(np.float32),
                         q.astype(np.float32), s.astype(np.float32), rows, max(top, 0.0)))
     return out, int((~ok).sum())
+
+
+def estimated_distances(kind: Kind) -> list[float] | None:
+    """How far each shape of `kind` but the last is drawn: until its triangles cover `PIXELS_PER_TRIANGLE` square
+    pixels each on the reference view, d = size * REF_FOCAL_PX / sqrt(PIXELS_PER_TRIANGLE * triangles), with size
+    the finest shape's box diagonal at the copies' median size. Never shorter than the distance before it (a level
+    with more triangles than the one before it - a mirrored card set - keeps its turn). None for one shape."""
+    if len(kind.shapes) < 2 or not len(kind.shapes[0][0]):
+        return None
+    v = np.asarray(kind.shapes[0][0], np.float64)
+    diagonal = float(np.linalg.norm(v.max(axis=0) - v.min(axis=0)))
+    grow = float(np.median(np.abs(kind.scale).max(axis=1))) if len(kind.scale) else 1.0
+    size = diagonal * (grow if grow > 0 else 1.0)
+    if size <= 0:
+        return None
+    out: list[float] = []
+    for tris in kind.triangles[:-1]:
+        d = size * REF_FOCAL_PX / math.sqrt(PIXELS_PER_TRIANGLE * max(tris, 1))
+        if out:
+            d = max(d, out[-1] * 1.25)
+        out.append(round(d, 2))
+    return out
 
 
 def copy_matrices(instances: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -158,8 +203,23 @@ def _normals(v: np.ndarray, f: np.ndarray) -> np.ndarray:
     return np.where(length > 1e-12, n / np.maximum(length, 1e-12), np.array([0.0, 1.0, 0.0])).astype(np.float32)
 
 
-def append_kinds(path: str | Path, kinds: list) -> dict:
-    """Adds `kinds` to the `.glb` at `path` (rewritten in place); returns counts."""
+def _encode(image: np.ndarray) -> tuple[bytes, str]:
+    """RGBA (a cut-out's alpha must stay sharp) as PNG, RGB as JPEG."""
+    from PIL import Image
+
+    out = io.BytesIO()
+    image = np.ascontiguousarray(image, dtype=np.uint8)
+    if image.ndim == 3 and image.shape[2] == 4:
+        Image.fromarray(image, "RGBA").save(out, format="PNG")
+        return out.getvalue(), "image/png"
+    Image.fromarray(image[:, :, :3]).save(out, format="JPEG", quality=JPEG_QUALITY, subsampling=0)
+    return out.getvalue(), "image/jpeg"
+
+
+def append_kinds(path: str | Path, kinds: list, images: dict | None = None) -> dict:
+    """Adds `kinds` to the `.glb` at `path` (rewritten in place); returns counts. `images` is
+    {"keys": [key, ...], "images": {key: (h, w, 3 or 4) uint8}}: a shape's image per face indexes `keys`, a
+    four-channel image is a cut-out (MASK, double sided)."""
     path = Path(path)
     data = path.read_bytes()
     (json_len,) = struct.unpack_from("<I", data, 12)
@@ -175,7 +235,14 @@ def append_kinds(path: str | Path, kinds: list) -> dict:
     nodes = doc.setdefault("nodes", [])
     materials = doc.setdefault("materials", [])
     scene = doc.setdefault("scenes", [{"nodes": []}])[doc.get("scene", 0)]
-    stats = {"kinds": 0, "copies": 0, "shapeTriangles": 0}
+    stats = {"kinds": 0, "copies": 0, "shapeTriangles": 0, "images": 0, "texturedTriangles": 0}
+    keys = list((images or {}).get("keys") or [])
+    pictures = (images or {}).get("images") or {}
+    gltf_images = doc.setdefault("images", [])
+    gltf_textures = doc.setdefault("textures", [])
+    samplers = doc.setdefault("samplers", [])
+    material_of: dict[int, int] = {}
+    repeat_sampler = None
 
     def view(raw: bytes, target: int | None) -> int:
         blob.extend(b"\0" * (-len(blob) % 4))
@@ -196,26 +263,70 @@ def append_kinds(path: str | Path, kinds: list) -> dict:
         accessors.append(a)
         return len(accessors) - 1
 
+    def textured(index: int) -> int | None:
+        """The material drawing image `index` of `keys` (written once), or None if there is none."""
+        nonlocal repeat_sampler
+        if index in material_of:
+            return material_of[index]
+        if not 0 <= index < len(keys) or keys[index] not in pictures:
+            return None
+        image = np.asarray(pictures[keys[index]])
+        if repeat_sampler is None:
+            samplers.append({"magFilter": _LINEAR, "minFilter": _LINEAR_MIPMAP, "wrapS": _REPEAT, "wrapT": _REPEAT})
+            repeat_sampler = len(samplers) - 1
+        raw, mime = _encode(image)
+        gltf_images.append({"bufferView": view(raw, None), "mimeType": mime})
+        gltf_textures.append({"source": len(gltf_images) - 1, "sampler": repeat_sampler})
+        material = {"name": f"instanced {keys[index]}", "pbrMetallicRoughness": {
+            "baseColorTexture": {"index": len(gltf_textures) - 1}, "metallicFactor": 0.0, "roughnessFactor": 1.0}}
+        if image.ndim == 3 and image.shape[2] == 4:
+            material.update(alphaMode="MASK", alphaCutoff=0.5, doubleSided=True)
+        materials.append(material)
+        material_of[index] = len(materials) - 1
+        stats["images"] += 1
+        return material_of[index]
+
     plain = None
     for k in kinds:
         if not k.count or not k.shapes or not len(k.shapes[0][1]):
             continue
-        if plain is None:
-            materials.append({"name": "instanced", "pbrMetallicRoughness": {
-                "baseColorFactor": [1.0, 1.0, 1.0, 1.0], "metallicFactor": 0.0, "roughnessFactor": 1.0}})
-            plain = len(materials) - 1
         label = f"plants:{k.name}"
         ids = []
-        for i, (v, f, c) in enumerate(k.shapes):
-            v = np.ascontiguousarray(v, np.float32)
+        for i, (v, f, c, *rest) in enumerate(k.shapes):
+            v = np.asarray(v, np.float32)
+            f = np.asarray(f, np.int64)
+            uv = rest[0] if rest else None
+            drawn = rest[1] if len(rest) > 1 and rest[1] is not None else np.full(len(f), -1, np.int32)
+            normals = _normals(v, f)
             c8 = np.clip(np.asarray(c, np.float32)[:, :3] * 255 + 0.5, 0, 255).astype(np.uint8)
             c8 = np.concatenate([c8, np.full((len(c8), 1), 255, np.uint8)], axis=1)
-            attrs = {"POSITION": accessor(v, "VEC3", 5126, 34962, bounds=True),
-                     "NORMAL": accessor(_normals(v, f), "VEC3", 5126, 34962),
-                     "COLOR_0": accessor(c8, "VEC4", 5121, 34962, normalized=True)}
-            idx = accessor(np.ascontiguousarray(f, np.uint32).ravel(), "SCALAR", 5125, 34963)
-            meshes.append({"name": label if i == 0 else f"{label} {k.labels[i]}",
-                           "primitives": [{"attributes": attrs, "indices": idx, "material": plain}]})
+            by_image = {d: textured(d) if uv is not None and d >= 0 else None for d in np.unique(drawn).tolist()}
+            groups: dict[int | None, list] = {}
+            for d, m in by_image.items():
+                groups.setdefault(m, []).append(d)
+            prims = []
+            # Textured runs first, then what is drawn plain.
+            for m in sorted(groups, key=lambda m: (m is None, m if m is not None else 0)):
+                pick = np.isin(drawn, groups[m])
+                faces = f[pick]
+                used, inverse = np.unique(faces, return_inverse=True)
+                attrs = {"POSITION": accessor(np.ascontiguousarray(v[used]), "VEC3", 5126, 34962, bounds=True),
+                         "NORMAL": accessor(np.ascontiguousarray(normals[used]), "VEC3", 5126, 34962),
+                         "COLOR_0": accessor(np.ascontiguousarray(c8[used]), "VEC4", 5121, 34962, normalized=True)}
+                if m is None:
+                    if plain is None:
+                        materials.append({"name": "instanced", "pbrMetallicRoughness": {
+                            "baseColorFactor": [1.0, 1.0, 1.0, 1.0], "metallicFactor": 0.0, "roughnessFactor": 1.0}})
+                        plain = len(materials) - 1
+                    material = plain
+                else:
+                    attrs["TEXCOORD_0"] = accessor(np.ascontiguousarray(np.asarray(uv, np.float32)[used]), "VEC2",
+                                                   5126, 34962)
+                    material = m
+                    stats["texturedTriangles"] += int(pick.sum()) if i == 0 else 0
+                idx = accessor(inverse.reshape(-1).astype(np.uint32), "SCALAR", 5125, 34963)
+                prims.append({"attributes": attrs, "indices": idx, "material": material})
+            meshes.append({"name": label if i == 0 else f"{label} {k.labels[i]}", "primitives": prims})
             ids.append(len(meshes) - 1)
 
         def inst(d, kind, bounds=False):
@@ -230,6 +341,8 @@ def append_kinds(path: str | Path, kinds: list) -> dict:
                   "triangles": k.triangles, "count": int(k.count), "height": round(float(k.height), 3)}
         if k.lod_distances:
             extras["lodDistances"] = [float(d) for d in k.lod_distances]
+            if k.lod_source:
+                extras["lodDistanceSource"] = k.lod_source
         nodes.append({"name": label, "mesh": ids[0], "extensions": {"EXT_mesh_gpu_instancing": {"attributes": attrs}},
                       "extras": extras})
         scene.setdefault("nodes", []).append(len(nodes) - 1)
@@ -238,6 +351,9 @@ def append_kinds(path: str | Path, kinds: list) -> dict:
         stats["shapeTriangles"] += k.triangles[0]
     if not stats["kinds"]:
         return stats
+    for name in ("images", "textures", "samplers"):
+        if not doc[name]:
+            del doc[name]
     used = doc.setdefault("extensionsUsed", [])
     if "EXT_mesh_gpu_instancing" not in used:
         used.append("EXT_mesh_gpu_instancing")

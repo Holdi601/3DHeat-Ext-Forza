@@ -383,7 +383,7 @@ SPEC = Spec(
         key="forza", label="Forza", find=_find, subdir="forza", build=_build,
         maps=_maps, extract=_extract,
         existing_outputs=_existing_outputs,
-        output_version="1.0.0",
+        output_version="1.8.0",
         platforms=("windows-x64", "linux-x64"),
         **_content_hooks(),
     )],

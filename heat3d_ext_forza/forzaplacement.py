@@ -957,6 +957,8 @@ class Placed:
     #: Trees and bushes as instanced kinds (`plantkinds.Kind`), when placed as plants: apart from `parts` and the
     #: budget.
     kinds: list = field(default_factory=list)
+    #: The kinds' images: {"keys": [key, ...], "images": {key: image}}; a shape's per-face index points into keys.
+    kind_images: dict = field(default_factory=dict)
 
     def triangles(self) -> int:
         return sum(len(m.faces) for m in self.parts.values())
@@ -1265,7 +1267,7 @@ def _place(
         loaded[key] = (model, _unique(np.concatenate(chunks)))
     if plants:
         trees = {k: loaded.pop(k) for k in [k for k in loaded if part_of[k] == CATEGORIES["trees"]]}
-        out.kinds = tree_kinds(trees, models)
+        out.kinds, out.kind_images = tree_kinds(trees, models)
 
     # Each model's copies in three bands by distance from the driving, each band
     # its own entry in the budget: near copies start at the finest level, the
@@ -1363,13 +1365,18 @@ def _place(
     return out
 
 
-def tree_kinds(trees: dict, models) -> list:
+def tree_kinds(trees: dict, models) -> tuple[list, dict]:
     """The free-roam trees and bushes (key -> (model, copies)) as instanced kinds: each model in every level of
-    detail it has, each corner in its face's texture's colour (the mean of its drawn pixels), else the trees'
-    colour."""
-    from .plantkinds import copy_matrices, make_kinds
+    detail it has, drawn in its own textures (a cut-out surface - leaves, fronds - keeps its alpha and is drawn
+    MASK, as the placed parts are), each corner also in its face's texture's colour (the mean of its drawn pixels,
+    the fallback where a texture is not drawn), else the trees' colour. Returns the kinds and their images by key
+    (`MASKED` appended for a cut-out copy, held as RGBA; RGB otherwise)."""
+    from .plantkinds import copy_matrices, estimated_distances, make_kinds
 
     means: dict[str, np.ndarray | None] = {}
+    images: dict[str, np.ndarray] = {}
+    keys: list[str] = []
+    key_index: dict[str, int] = {}
 
     def mean(texture: str | None):
         if not texture or not models.textures:
@@ -1385,6 +1392,19 @@ def tree_kinds(trees: dict, models) -> list:
             means[texture] = colour
         return means[texture]
 
+    def image_key(texture: str, cut: bool) -> int:
+        """The index of a texture's drawn copy in `keys` (cut-out: RGBA, MASK), -1 if it cannot be read."""
+        image = models.textures.image(texture) if models.textures else None
+        if image is None or not image.size:
+            return -1
+        cut = cut and image.shape[2] == 4
+        key = f"{texture}{MASKED}" if cut else texture
+        if key not in key_index:
+            images[key] = image if cut else image[:, :, :3]
+            key_index[key] = len(keys)
+            keys.append(key)
+        return key_index[key]
+
     fallback = (np.array(FALLBACK_COLOURS[CATEGORIES["trees"]], np.float32) ** (1 / 2.2)).astype(np.float32)  # linear -> sRGB
     out = []
     for key, (model, copies) in sorted(trees.items()):
@@ -1393,19 +1413,33 @@ def tree_kinds(trees: dict, models) -> list:
             if not len(level.faces):
                 continue
             colours = np.tile(fallback, (len(level.positions), 1))
+            drawn = np.full(len(level.faces), -1, np.int32)
             if level.texture is not None and len(level.texture):
+                cutout = level.cutout if level.cutout is not None else np.zeros(len(level.faces), bool)
                 for index in np.unique(level.texture[:, 0]):
-                    c = mean(model.textures[index]) if index >= 0 else None
+                    if index < 0:
+                        continue
+                    these = level.texture[:, 0] == index
+                    c = mean(model.textures[index])
                     if c is not None:
-                        colours[level.faces[level.texture[:, 0] == index].ravel()] = c
-            shapes.append((level.positions, level.faces, colours))
+                        colours[level.faces[these].ravel()] = c
+                    if level.uvs is not None:
+                        for cut in (False, True):
+                            part = these & (cutout == cut)
+                            if part.any():
+                                drawn[part] = image_key(model.textures[index], cut)
+            uvs = level.uvs if level.uvs is not None and (drawn >= 0).any() else None
+            shapes.append((level.positions, level.faces, colours, uvs, drawn if uvs is not None else None))
             labels.append(f"lod{number}")
         if not shapes:
             continue
         a, t = copy_matrices(copies)
         kinds, _left = make_kinds(key.split("@")[0], a, t, shapes, labels, None)
+        for k in kinds:
+            k.lod_distances = estimated_distances(k)
+            k.lod_source = "estimated" if k.lod_distances else None
         out += kinds
-    return out
+    return out, {"keys": keys, "images": images}
 
 
 def _fit(entries, costs, chosen, pinned, budget, out: Placed) -> dict:

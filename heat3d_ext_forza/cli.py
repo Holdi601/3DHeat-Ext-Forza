@@ -299,7 +299,7 @@ def _write_course(
     if not args.no_placed and placed.kinds:
         from .plantkinds import append_kinds
 
-        append_kinds(written, placed.kinds)
+        append_kinds(written, placed.kinds, placed.kind_images)
     print(f"\nwrote {written} ({written.stat().st_size:,} bytes)")
     return written
 
@@ -307,9 +307,10 @@ def _write_course(
 #: What a Forza course file holds, as its glTF `asset.extras.course_format`
 #: says: 2 adds the race's own layer, a venue's ground and the world-space
 #: models; 3 draws cut-out surfaces (fences, leaves) as glTF MASK with their
-#: alpha, and leaves out world-space models that run nowhere near the driving.
-#: `courses` re-exports a file older than this.
-COURSE_FORMAT = 3
+#: alpha, and leaves out world-space models that run nowhere near the driving;
+#: 4 draws the instanced trees and bushes in their own textures with estimated
+#: switching distances. `courses` re-exports a file older than this.
+COURSE_FORMAT = 4
 
 
 def course_format(path: Path) -> int:

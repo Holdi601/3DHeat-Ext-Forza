@@ -163,7 +163,18 @@ def test_trees_are_instanced_plants_unless_asked_otherwise(tmp_path):
     inst = plain["extensions"]["EXT_mesh_gpu_instancing"]["attributes"]
     assert document["accessors"][inst["TRANSLATION"]]["count"] == 2
     prim = document["meshes"][plain["mesh"]]["primitives"][0]
-    assert {"POSITION", "NORMAL", "COLOR_0"} == set(prim["attributes"])
+    # Drawn in its own texture (the red armco swatch the fixture binds), the mean colour kept as the fallback.
+    assert {"POSITION", "NORMAL", "COLOR_0", "TEXCOORD_0"} == set(prim["attributes"])
+    material = document["materials"][prim["material"]]
+    texture = document["textures"][material["pbrMetallicRoughness"]["baseColorTexture"]["index"]]
+    assert document["samplers"][texture["sampler"]]["wrapS"] == 10497
+    image = document["images"][texture["source"]]
+    from io import BytesIO
+    from PIL import Image
+
+    view = document["bufferViews"][image["bufferView"]]
+    picture = np.asarray(Image.open(BytesIO(_binary[view.get("byteOffset", 0): view.get("byteOffset", 0) + view["byteLength"]])).convert("RGB"))
+    assert picture[..., 0].mean() > 150 and picture[..., 1].mean() < 80
     assert "EXT_mesh_gpu_instancing" in document["extensionsUsed"]
     # Every node the scene names exists, and no tree is in the melted parts.
     assert all(i < len(document["nodes"]) for i in document["scenes"][0]["nodes"])
