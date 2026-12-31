@@ -2,15 +2,17 @@
 
 ## 1.8.0
 
-**On Windows, and you use this program on its own (without the 3DHeat app)? Please download this version once by hand.**
-Versions before this one close when they try to update themselves, and stay the old version.
+- **Trees and bushes look like the game's.** They have their own pictures with cut-out leaves instead of plain
+  colours. Extract your courses again to get this.
+- **Courses stay smooth from far away.** **Level detail: Auto** now draws distant trees more simply.
+- **Looking for new courses no longer slows the PC down.** Big game files are read again only when the game was
+  updated.
+- **Coming from 1.7.0 or older:** updating inside the old program does not work on Windows. Close it, click the file
+  that ends in `windows-x64.zip` under **Assets** on this page, unpack it into a new folder and start it from there.
+  Your settings stay. You do this only once: after that, updates install themselves. If you use the 3DHeat app, it
+  updates its tools for you.
 
-1. Close the program.
-2. Under **Assets** below, click the file that ends in `windows-x64.zip`.
-3. Unpack it into a new folder and start the program from there. Your settings stay; the old folder can go.
-
-You only do this once: from this version on, the program's own update works. Tools you installed in the 3DHeat app are
-updated by the app; there is nothing to do.
+### Details
 
 - Instanced trees and bushes are drawn in their own textures: each level of detail is one primitive per texture
   (`TEXCOORD_0` on a repeating sampler), cut-out surfaces (leaves, fronds) with their alpha as glTF MASK and double
